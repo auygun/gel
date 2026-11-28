@@ -193,7 +193,7 @@ SearchBar::Result SearchBar::Update(const Options& opts,
     // RenderFrame() strokes two rounded rects along the frame inset by half a
     // pixel, keeping the full rounding: the border (ImGuiCol_Border) and,
     // offset by (1, 1), its shadow (ImGuiCol_BorderShadow). Either may be the
-    // visible one (the light style's border is transparent and its shadow
+    // visible one (the light style's border is translucent and its shadow
     // opaque), so the fill stays inside both, half a pixel clear of the inner
     // edge of each stroke for its anti-aliasing. That means one more pixel in
     // at the top and left, where the shadow lies further in.

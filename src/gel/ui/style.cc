@@ -170,7 +170,7 @@ void ApplyLightStyle() {
   ImVec4* colors = ImGui::GetStyle().Colors;
   colors[ImGuiCol_ChildBg] = ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
   colors[ImGuiCol_WindowBg] = ImVec4(0.87f, 0.87f, 0.87f, 1.00f);
-  colors[ImGuiCol_Border] = ImVec4(1.00f, 1.00f, 1.00f, 0.00f);
+  colors[ImGuiCol_Border] = ImVec4(1.00f, 1.00f, 1.00f, 0.35f);
   colors[ImGuiCol_BorderShadow] = ImVec4(0.87f, 0.87f, 0.87f, 1.00f);
   colors[ImGuiCol_PopupBg] = ImVec4(0.87f, 0.87f, 0.87f, 1.00f);
   colors[ImGuiCol_TitleBg] = title_bg;

@@ -35,6 +35,7 @@
 #include "gel/ui/popup_modal.h"
 #include "gel/ui/settings_modal.h"
 #include "gel/ui/style.h"
+#include "gel/ui/title_bar.h"
 #include "gel/ui/toolbar.h"
 #include "gel/ui/upper_panel/commit_history.h"
 #include "third_party/imgui/imgui/imgui.h"
@@ -50,6 +51,7 @@ class MainWindow final : public CommitHistory::Delegate,
                          public CommitDiff::Delegate,
                          public CommitTree::Delegate,
                          public Toolbar::Delegate,
+                         public TitleBar::Delegate,
                          public DirectoryBrowser::Delegate,
                          public HelpModal::Delegate {
  public:
@@ -79,9 +81,6 @@ class MainWindow final : public CommitHistory::Delegate,
   // Sets the initial pending style so it is applied on the first frame.
   void SetPendingStyle(Style style, Layout layout, float font_scale);
 
-  // CSD (client-side decoration) state.
-  void SetUsingCSD(bool csd, bool show_minimize, bool show_maximize);
-
   // CSD interactive state (move/resize in progress).
   void SetCSDInteractive(bool interactive) { csd_interactive_ = interactive; }
 
@@ -92,8 +91,10 @@ class MainWindow final : public CommitHistory::Delegate,
   void OnLostFocus();
   void OnGainedFocus();
 
-  bool using_csd() const { return using_csd_; }
-  bool IsWindowFocused() const final { return window_focused_; }
+  // Whether the window draws its own title bar: on Wayland compositors that
+  // do not decorate windows (GNOME). Can change at any time.
+  bool using_csd() const;
+  bool IsWindowFocused() const { return window_focused_; }
   bool IsSettingsModalOpen() const;
   bool IsDirectoryBrowserOpen() const;
 
@@ -120,6 +121,7 @@ class MainWindow final : public CommitHistory::Delegate,
   // Lays out whichever of the views above is active.
   LowerPanel lower_panel_;
   Toolbar toolbar_;
+  TitleBar title_bar_;
   SettingsModal settings_modal_;
   HelpModal help_modal_;
   GitConsoleWindow console_window_;
@@ -134,9 +136,13 @@ class MainWindow final : public CommitHistory::Delegate,
 
   std::optional<std::tuple<Style, Layout, float>> pending_style_;
 
-  bool using_csd_ = false;
   bool csd_interactive_ = false;
   bool window_focused_ = true;
+  // Which title bar buttons the desktop shows, read once the title bar is
+  // first drawn.
+#if defined(OS_LINUX)
+  bool csd_buttons_queried_ = false;
+#endif
   bool show_minimize_button_ = true;
   bool show_maximize_button_ = true;
 
@@ -169,7 +175,6 @@ class MainWindow final : public CommitHistory::Delegate,
   bool IsDiffViewActive() const;
   void UpdateWindowTitle(const std::vector<std::string>& extra_args);
   void MergeWorkerData();
-  void HandleCSDResize();
   void ApplyPendingStyle();
   void HandleKeyboardShortcuts();
 
@@ -226,22 +231,24 @@ class MainWindow final : public CommitHistory::Delegate,
   void OnClearPathFilterRequested() final;
   void OnLowerViewRequested(LowerView view) final;
   LowerView GetLowerView() const final;
-  bool IsUsingCSD() const final;
-  bool IsMaximized() const final;
-  bool ShowMinimizeButton() const final;
-  bool ShowMaximizeButton() const final;
-  void OnMinimizeRequested() final;
-  void OnMaximizeToggleRequested() final;
-  void OnCloseRequested() final;
-  void OnTitleBarDragRequested() final;
-  void OnWindowMenuRequested(int x, int y) final;
-  const std::string& GetWindowTitle() const final;
   void OnBranchSwitchRequested(const std::string& branch) final;
   void OnConsoleWindowRequested() final;
   void OnKeepDrawingRequested() final;
   bool IsDiffSearchShown() const final;
   bool IsDiffSearchFocused() const final;
   void FocusDiffSearch() final;
+
+  // TitleBar::Delegate implementation
+  const std::string& GetWindowTitle() const final;
+  bool IsWindowActive() const final;
+  bool IsWindowMaximized() const final;
+  bool ShowMinimizeButton() const final;
+  bool ShowMaximizeButton() const final;
+  void OnMinimizeRequested() final;
+  void OnMaximizeToggleRequested() final;
+  void OnCloseRequested() final;
+  void OnMoveRequested() final;
+  void OnWindowMenuRequested(int x, int y) final;
 
   // DirectoryBrowser::Delegate implementation
   void OnDirectorySelected(const std::filesystem::path& path) final;
