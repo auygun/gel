@@ -382,15 +382,28 @@ void Platform::CreateMainWindow(bool use_opengl, int width, int height) {
     p->has_event_.store(true, std::memory_order_relaxed);
   });
 
-  glfwSetCursorEnterCallback(window_, [](GLFWwindow* w, int) {
+  glfwSetCursorEnterCallback(window_, [](GLFWwindow* w, int entered) {
     auto* p = static_cast<Platform*>(glfwGetWindowUserPointer(w));
     p->has_event_.store(true, std::memory_order_relaxed);
+#if defined(OS_LINUX)
+    // The pointer is back from the compositor: the move is over.
+    if (entered)
+      p->interactive_move_ = false;
+#endif
   });
 
   glfwSetMouseButtonCallback(
       window_, [](GLFWwindow* w, int button, int action, int /*mods*/) {
         auto* p = static_cast<Platform*>(glfwGetWindowUserPointer(w));
         p->has_event_.store(true, std::memory_order_relaxed);
+#if defined(OS_LINUX)
+        // The button came to the window, so the compositor is not moving it:
+        // it refused to, or the move is over. Not for the release GLFW makes
+        // up as the window loses the keyboard to the move, by when the pointer
+        // has left.
+        if (action == GLFW_PRESS || glfwGetWindowAttrib(w, GLFW_HOVERED))
+          p->interactive_move_ = false;
+#endif
         MouseButton mb = MouseButton::Unknown;
         if (button == GLFW_MOUSE_BUTTON_LEFT)
           mb = MouseButton::Left;
@@ -490,6 +503,14 @@ void Platform::Update(double wait_timeout) {
 #if defined(OS_LINUX)
   // A change to the frame shows with the window's next frame.
   if (wayland_frame_ && wayland_frame_->Update())
+    has_event_.store(true, std::memory_order_relaxed);
+  // Keep drawing while the compositor moves the window. It does not move a
+  // window it changes the state of, as when it pulls a tiled window loose,
+  // until the window commits a frame for the change, and the change may come
+  // with nothing that would wake the window to draw one: a configure for the
+  // same size, with the pointer, along with every input, gone to the
+  // compositor. The window would stay in place until the button's release.
+  if (interactive_move_)
     has_event_.store(true, std::memory_order_relaxed);
 #endif
 

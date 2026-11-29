@@ -361,6 +361,7 @@ void Platform::BeginInteractiveMove() {
   xdg_toplevel_move(toplevel, wl->seat, wl->serial);
   // The compositor takes the pointer, along with the button's release.
   mouse_buttons_down_[static_cast<int>(MouseButton::Left)] = false;
+  interactive_move_ = true;
 }
 
 void Platform::ShowWindowMenu(int x, int y) {

@@ -248,6 +248,9 @@ class Platform {
 #if defined(OS_LINUX)
   int display_backend_hint_ = 0;
   std::unique_ptr<WaylandFrame> wayland_frame_;
+  // The compositor is moving the window, from BeginInteractiveMove() until the
+  // pointer is back on the window, which the move took it from.
+  bool interactive_move_ = false;
 #endif
 
   bool has_focus_ = false;
