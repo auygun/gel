@@ -29,8 +29,11 @@ void FileReader::Read(const std::filesystem::path& path) {
   int generation = NextGeneration();
   done_ = false;
   failed_ = false;
-  base::ThreadPool::Get().PostTask(
-      HERE, [shared = shared_, generation, path]() {
+  // The empty reply wakes the main loop, which may be asleep by the time the
+  // read finishes, to merge the lines.
+  base::ThreadPool::Get().PostTaskAndReply(
+      HERE,
+      [shared = shared_, generation, path]() {
         bool failed = true;
         std::ifstream in(path, std::ios::binary);
         if (in) {
@@ -51,7 +54,8 @@ void FileReader::Read(const std::filesystem::path& path) {
           shared->finished = generation;
           shared->failed = failed;
         }
-      });
+      },
+      [] {});
 }
 
 void FileReader::Stop() {

@@ -599,6 +599,13 @@ GLFWwindow* Platform::GetWindow() {
   return window_;
 }
 
+void Platform::WakeEventLoop() {
+  // An empty event is already on its way if the flag is set.
+  if (has_event_.exchange(true, std::memory_order_relaxed))
+    return;
+  glfwPostEmptyEvent();
+}
+
 #if !defined(OS_LINUX)
 void Platform::SetClipboardText(const char* text) {
   glfwSetClipboardString(window_, text);

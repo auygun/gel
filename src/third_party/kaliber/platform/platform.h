@@ -103,6 +103,10 @@ class Platform {
 
   void Update(double wait_timeout = 0);
 
+  // Wakes Update() from another thread, so the main loop runs a frame.
+  // Thread-safe.
+  void WakeEventLoop();
+
   void Exit();
 
   void SetObserver(PlatformObserver* observer) { observer_ = observer; }

@@ -35,6 +35,10 @@ extern void KaliberMain(Platform* platform) {
       platform->GetMainArgC(), platform->GetMainArgV(),
       {'n', 'S', 'G', 'O', 'I', 'L'}, {'M', 'C', 'B', 'U', 'X', 'l'});
   TaskRunner::CreateThreadLocalTaskRunner();
+  // The main loop sleeps while idle. A task posted to it from another thread,
+  // such as a thread pool reply, wakes it to run the task.
+  TaskRunner::GetThreadLocalTaskRunner()->SetOnTaskPostedCallback(
+      [platform] { platform->WakeEventLoop(); });
   ThreadPool thread_pool;
   // Auxiliary pool for deferred destruction and one-off background queries
   // (e.g. git --version). Git command workers use their own dedicated threads.
@@ -296,15 +300,20 @@ std::pair<std::unique_ptr<Renderer>, std::unique_ptr<ImguiBackend>> Gel::Run(
   imgui_backend_->CreateRenderResources(renderer_.get());
   imgui_backend_->SetGeometryChangedCallback([this] { keep_drawing_ = true; });
 
+  // The main loop sleeps while idle, and keeps drawing while git commands
+  // run. Wake it when one starts or ends, so it notices.
+  BusyTracker::Get().SetOnChanged(
+      [platform = platform_] { platform->WakeEventLoop(); });
+
   main_window_.Initialize(command_line);
 
   timer_ = DeltaTimer();
 
   // Main loop: process OS events, run one ImGui frame, present.
   // When all workers are idle, pass a long timeout so the platform can sleep
-  // until the next user input or worker wake. Render at least 2 frames per
-  // event so ImGui can process deferred state changes (e.g. popups opening on
-  // the frame after the click).
+  // until the next user input or wake from another thread. Render at least 2
+  // frames per event so ImGui can process deferred state changes (e.g. popups
+  // opening on the frame after the click).
   int redraw_frames = 1;
   bool cursor_blinking = false;
   for (;;) {
@@ -353,11 +362,13 @@ std::pair<std::unique_ptr<Renderer>, std::unique_ptr<ImguiBackend>> Gel::Run(
         g.HoverItemDelayIdPreviousFrame != 0 &&
         (g.HoverItemDelayTimer < g.Style.HoverDelayNormal ||
          g.HoverItemUnlockedStationaryId != g.HoverItemDelayIdPreviousFrame);
-    if (std::exchange(keep_drawing_, false) ||
+    // Always taken, not short-circuited away: WakeEventLoop() posts no wake
+    // while the flag is set, so sleeping with it set would miss the next one.
+    bool new_event = platform_->NewEventReceived();
+    if (new_event || std::exchange(keep_drawing_, false) ||
         mouse_busy_tasks_.load(std::memory_order_relaxed) > 0 ||
-        BusyTracker::Get().busy() || platform_->NewEventReceived() ||
-        platform_->IsAnyMouseButtonDown() || platform_->IsAnyKeyDown() ||
-        cursor_blinking || tooltip_delay_active) {
+        BusyTracker::Get().busy() || platform_->IsAnyMouseButtonDown() ||
+        platform_->IsAnyKeyDown() || cursor_blinking || tooltip_delay_active) {
       redraw_frames = 3;
     }
     if (redraw_frames <= 0)
@@ -443,6 +454,8 @@ void Gel::OnBusyChanged(bool busy) {
     mouse_busy_tasks_.fetch_add(1, std::memory_order_relaxed);
   else
     mouse_busy_tasks_.fetch_sub(1, std::memory_order_relaxed);
+  // Called from worker threads too, while the main loop may be asleep.
+  platform_->WakeEventLoop();
 }
 
 void Gel::OnWindowCreated() {

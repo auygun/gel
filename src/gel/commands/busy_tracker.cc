@@ -12,19 +12,28 @@ BusyTracker& BusyTracker::Get() {
 }
 
 void BusyTracker::Set(const void* owner, std::string command) {
-  std::scoped_lock lock(lock_);
-  auto [it, inserted] = entries_.try_emplace(owner);
-  // A worker replacing its command keeps its place in the list.
-  if (inserted)
-    it->second.order = next_order_++;
-  it->second.command = std::move(command);
-  count_.store(static_cast<int>(entries_.size()), std::memory_order_relaxed);
+  {
+    std::scoped_lock lock(lock_);
+    auto [it, inserted] = entries_.try_emplace(owner);
+    // A worker replacing its command keeps its place in the list.
+    if (inserted)
+      it->second.order = next_order_++;
+    it->second.command = std::move(command);
+    count_.store(static_cast<int>(entries_.size()), std::memory_order_relaxed);
+  }
+  if (on_changed_)
+    on_changed_();
 }
 
 void BusyTracker::Clear(const void* owner) {
-  std::scoped_lock lock(lock_);
-  entries_.erase(owner);
-  count_.store(static_cast<int>(entries_.size()), std::memory_order_relaxed);
+  {
+    std::scoped_lock lock(lock_);
+    if (!entries_.erase(owner))
+      return;
+    count_.store(static_cast<int>(entries_.size()), std::memory_order_relaxed);
+  }
+  if (on_changed_)
+    on_changed_();
 }
 
 std::vector<std::string> BusyTracker::Commands() const {

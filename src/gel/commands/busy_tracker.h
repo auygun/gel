@@ -7,9 +7,11 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The git commands running in the background, for the toolbar's busy spinner
@@ -34,6 +36,12 @@ class BusyTracker {
   // Main thread: the running commands, in the order they started.
   std::vector<std::string> Commands() const;
 
+  // Main thread: |callback| is called from worker threads whenever a command
+  // starts or ends, to wake the main loop. Set before any command runs.
+  void SetOnChanged(std::function<void()> callback) {
+    on_changed_ = std::move(callback);
+  }
+
  private:
   BusyTracker() = default;
 
@@ -46,6 +54,7 @@ class BusyTracker {
   std::map<const void*, Entry> entries_;  // Guarded by lock_.
   uint64_t next_order_ = 0;               // Guarded by lock_.
   std::atomic<int> count_{0};
+  std::function<void()> on_changed_;
 };
 
 #endif  // GEL_COMMANDS_BUSY_TRACKER_H
