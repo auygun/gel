@@ -154,6 +154,8 @@ bool Exec::Poll() {
   DCHECK(status_ != Status::UNINITIALIZED);
 
   char buffer[32768];
+  // Whether this pass read anything, so more may be waiting.
+  bool read_any = false;
 
   if (out_pipe_) {
     DWORD available = 0;
@@ -167,6 +169,7 @@ bool Exec::Poll() {
                      nullptr) &&
             bytes_read > 0) {
           out_.append(buffer, bytes_read);
+          read_any = true;
         }
       }
     } else {
@@ -187,6 +190,7 @@ bool Exec::Poll() {
                      nullptr) &&
             bytes_read > 0) {
           err_.append(buffer, bytes_read);
+          read_any = true;
         }
       }
     } else {
@@ -213,7 +217,11 @@ bool Exec::Poll() {
   }
 
   bool more = out_pipe_ || err_pipe_ || status_ == Status::RUNNING;
-  if (more)
+  // The pipes can't be waited on, so the caller polls in a loop. Sleep only
+  // when the child had nothing for us, to not spin a core while it works:
+  // Sleep(1) usually lasts a whole timer tick (about 15.6 ms), which after
+  // every read would hold the output back to a pipe buffer per tick.
+  if (more && !read_any)
     Sleep(1);
   return more;
 }
