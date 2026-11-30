@@ -27,6 +27,9 @@ class GitRefs final : public Git {
     std::string object;
     // True for the checked-out branch.
     bool is_head = false;
+    // Short name of the remote-tracking branch a local branch tracks, e.g.
+    // "origin/main". Empty if it has none or tracks a local branch.
+    std::string upstream;
   };
 
   explicit GitRefs(std::function<void(bool)> busy_callback);

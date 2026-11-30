@@ -55,6 +55,10 @@ class RefDecorations {
   // The checked-out branch, empty when HEAD is detached.
   const std::string& head_branch() const { return head_branch_; }
 
+  // The remote-tracking branch local branch |branch| tracks, e.g.
+  // "origin/main". Empty if it has none or it doesn't exist.
+  const std::string& GetUpstream(const std::string& branch) const;
+
   // Objects whose labels changed since the last call, moved into |objects|.
   // Mostly commits; an annotated tag not resolved yet is keyed by its tag
   // object. Lets a consumer that caches something derived from the labels
@@ -94,6 +98,8 @@ class RefDecorations {
   // until resolved.
   std::unordered_map<std::string, Decoration> decorations_;
   std::string head_branch_;
+  // Local branch -> the remote-tracking branch it tracks.
+  std::unordered_map<std::string, std::string> upstreams_;
 
   // All known refs. Refs not listed again by a completed GitRefs run have been
   // deleted and their labels are removed.
@@ -108,6 +114,7 @@ class RefDecorations {
   size_t refs_consumed_ = 0;
   bool run_complete_ = false;
   std::string run_head_branch_;
+  std::unordered_map<std::string, std::string> run_upstreams_;
   std::vector<std::string> unresolved_;
   std::unordered_set<std::string> unresolved_set_;
 

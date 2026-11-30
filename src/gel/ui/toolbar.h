@@ -14,11 +14,13 @@
 #include "gel/persistent_settings.h"
 #include "gel/ui/commit_search_mode.h"
 #include "gel/ui/modules/search_bar.h"
+#include "gel/ui/upper_panel/commit_context_menu.h"
 #include "third_party/imgui/imgui/imgui.h"
 
 class GitCmdRunner;
 class GitRepo;
 class PersistentSettings;
+class RefDecorations;
 
 // Toolbar rendered at the top of the main window.
 class Toolbar {
@@ -59,6 +61,7 @@ class Toolbar {
   Toolbar(Delegate& delegate,
           GitCmdRunner& runner,
           GitRepo& git_repo,
+          const RefDecorations& ref_decorations,
           PersistentSettings& settings);
 
   // |search_matches| and |search_progress| report the state of the commit
@@ -86,6 +89,7 @@ class Toolbar {
   Delegate& delegate_;
   GitCmdRunner& runner_;
   GitRepo& git_repo_;
+  const RefDecorations& ref_decorations_;
   PersistentSettings& settings_;
 
   static constexpr int kCommitInputSize = 41;
@@ -110,8 +114,7 @@ class Toolbar {
   std::string head_label_;
   bool head_detached_ = false;
   std::vector<std::string> local_branches_;
-  char branch_rename_input_[128] = {};
-  char branch_create_input_[128] = {};
+  BranchMenuInputs branch_inputs_;
   std::filesystem::path common_git_dir_;
 };
 

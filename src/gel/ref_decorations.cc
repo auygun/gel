@@ -22,6 +22,7 @@ void RefDecorations::Update() {
     refs_consumed_ = 0;
     run_complete_ = false;
     run_head_branch_.clear();
+    run_upstreams_.clear();
     unresolved_.clear();
     unresolved_set_.clear();
   }
@@ -53,6 +54,18 @@ const RefDecorations::Decoration* RefDecorations::Find(
   return it == decorations_.end() ? nullptr : &it->second;
 }
 
+const std::string& RefDecorations::GetUpstream(
+    const std::string& branch) const {
+  static const std::string kNone;
+  auto it = upstreams_.find(branch);
+  if (it == upstreams_.end())
+    return kNone;
+  // The upstream stays configured after its remote branch is deleted.
+  if (!refs_.contains({Ref::Kind::kRemoteBranch, it->second}))
+    return kNone;
+  return it->second;
+}
+
 void RefDecorations::ApplyRef(const Ref& ref) {
   RefKey key{ref.kind, ref.name};
   auto [it, inserted] = refs_.try_emplace(key);
@@ -68,6 +81,10 @@ void RefDecorations::ApplyRef(const Ref& ref) {
   if (ref.is_head) {
     head_branch_ = ref.name;
     run_head_branch_ = ref.name;
+  }
+  if (!ref.upstream.empty()) {
+    upstreams_[ref.name] = ref.upstream;
+    run_upstreams_[ref.name] = ref.upstream;
   }
   if (ref.kind == Ref::Kind::kTag && !peeled_.contains(ref.object) &&
       unresolved_set_.insert(ref.object).second) {
@@ -86,6 +103,8 @@ void RefDecorations::OnRunComplete() {
     }
   }
   head_branch_ = std::move(run_head_branch_);
+  upstreams_ = std::move(run_upstreams_);
+  run_upstreams_.clear();
 
   // Results of a previous run may have arrived since the objects were listed.
   std::erase_if(unresolved_, [this](const std::string& object) {

@@ -308,6 +308,7 @@ CommitHistory::CommitHistory(
       ref_decorations_(ref_decorations),
       runner_(runner),
       context_menu_(runner,
+                    ref_decorations,
                     std::move(open_in_new_window),
                     [this](std::string_view title,
                            std::string message,

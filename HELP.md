@@ -174,7 +174,8 @@ The toolbar spans the top of the window and contains the following controls
 - **Branch / HEAD status** -- Current branch name (or detached HEAD hash),
   right-aligned. Right-click for a branch context menu listing all local
   branches with options to checkout, rebase, merge, reset, rename, create,
-  delete, or open in a new window
+  delete, or open in a new window, plus a submenu for the remote branch each
+  one tracks
 
 ### Commit Hash Field
 
@@ -378,6 +379,9 @@ Right-click a branch label to access:
 - **Rebase** -- Rebase the current HEAD onto the branch.
 - **Merge** -- Merge the branch (Merge, No-ff, or FF-only).
 - **Reset** -- Reset the current branch (Soft, Mixed, or Hard).
+- **Remote branch** -- For a local branch that tracks a remote branch, a
+  submenu named after it (e.g. `origin/main`) with the same options for the
+  remote branch.
 - **Copy branch name** -- Copy the branch name to the clipboard.
 - **Open in new window** -- Open a new Gel instance at that branch.
 - **Rename** -- Rename the branch (inline input field, disabled for remote

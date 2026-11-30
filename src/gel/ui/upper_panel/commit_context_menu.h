@@ -11,6 +11,7 @@
 #include <vector>
 
 class GitCmdRunner;
+class RefDecorations;
 struct ImVec2;
 
 // Asks the user to confirm |message| before running |on_confirm|.
@@ -30,17 +31,25 @@ void RenderTagMenuItems(
     const std::function<void(const std::string&)>& open_in_new_window,
     const ConfirmFn& confirm);
 
+// Text input buffers of a branch context menu, and of the submenu of the
+// remote-tracking branch it tracks.
+struct BranchMenuInputs {
+  char rename[128] = {};
+  char create[128] = {};
+  char upstream_create[128] = {};
+};
+
 // Renders the standard set of branch context menu items used by both the
-// commit history branch labels and the toolbar branch popup.
+// commit history branch labels and the toolbar branch popup. If |upstream|,
+// the remote-tracking branch a local branch tracks, is not empty, it gets a
+// submenu with the same items for it.
 void RenderBranchMenuItems(
     GitCmdRunner& runner,
     const std::string& branch_name,
     bool is_remote,
     bool is_head,
-    char* rename_buf,
-    size_t rename_buf_size,
-    char* create_buf,
-    size_t create_buf_size,
+    const std::string& upstream,
+    BranchMenuInputs& inputs,
     const std::function<void(const std::string&)>& open_in_new_window,
     const ConfirmFn& confirm);
 
@@ -49,6 +58,7 @@ void RenderBranchMenuItems(
 class CommitContextMenu {
  public:
   CommitContextMenu(GitCmdRunner& runner,
+                    const RefDecorations& ref_decorations,
                     std::function<void(const std::string&)> open_in_new_window,
                     ConfirmFn confirm);
 
@@ -82,11 +92,12 @@ class CommitContextMenu {
 
  private:
   GitCmdRunner& runner_;
+  const RefDecorations& ref_decorations_;
   std::function<void(const std::string&)> open_in_new_window_;
   ConfirmFn confirm_;
   char tag_create_input_[128] = {};
   char branch_create_input_[128] = {};
-  char branch_rename_input_[128] = {};
+  BranchMenuInputs branch_inputs_;
 };
 
 #endif  // GEL_UI_UPPER_PANEL_COMMIT_CONTEXT_MENU_H

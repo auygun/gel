@@ -4,6 +4,7 @@
 
 #include "gel/ui/upper_panel/commit_context_menu.h"
 
+#include "gel/ref_decorations.h"
 #include "gel/ui/git_cmd_runner.h"
 #include "third_party/imgui/imgui/imgui.h"
 #include "third_party/imgui/imgui/imgui_internal.h"
@@ -71,9 +72,11 @@ void RenameBranch(GitCmdRunner& runner,
 
 CommitContextMenu::CommitContextMenu(
     GitCmdRunner& runner,
+    const RefDecorations& ref_decorations,
     std::function<void(const std::string&)> open_in_new_window,
     ConfirmFn confirm)
     : runner_(runner),
+      ref_decorations_(ref_decorations),
       open_in_new_window_(std::move(open_in_new_window)),
       confirm_(std::move(confirm)) {}
 
@@ -283,15 +286,22 @@ void CommitContextMenu::RenderCollapsedTagMenu(
   ImGui::PopStyleVar(2);
 }
 
-void RenderBranchMenuItems(
+namespace {
+
+// Renders the items of RenderBranchMenuItems(). |upstream_create_buf| is the
+// "create branch" input of the |upstream| submenu, unused if it is empty.
+void RenderBranchMenuItemsImpl(
     GitCmdRunner& runner,
     const std::string& branch_name,
     bool is_remote,
     bool is_head,
+    const std::string& upstream,
     char* rename_buf,
     size_t rename_buf_size,
     char* create_buf,
     size_t create_buf_size,
+    char* upstream_create_buf,
+    size_t upstream_create_buf_size,
     const std::function<void(const std::string&)>& open_in_new_window,
     const ConfirmFn& confirm) {
   ImGuiContext& g = *ImGui::GetCurrentContext();
@@ -324,6 +334,19 @@ void RenderBranchMenuItems(
     if (ImGui::MenuItem("Hard"))
       runner.Run({"reset", "--hard", branch_name});
     ImGui::EndMenu();
+  }
+  if (!upstream.empty()) {
+    ImGui::Separator();
+    if (ImGui::BeginMenu(upstream.c_str())) {
+      // Renaming remote-tracking branches is disabled, so their rename input
+      // stays empty.
+      char no_rename[1] = {};
+      RenderBranchMenuItemsImpl(runner, upstream, true, false, {}, no_rename,
+                                sizeof(no_rename), upstream_create_buf,
+                                upstream_create_buf_size, nullptr, 0,
+                                open_in_new_window, confirm);
+      ImGui::EndMenu();
+    }
   }
   // Restore input focus if a submenu stole it.
   if (saved_active != 0 && g.ActiveId != saved_active &&
@@ -377,6 +400,24 @@ void RenderBranchMenuItems(
     runner.Run({"branch", "-D", branch_name}, RefreshScope::kRefs);
 }
 
+}  // namespace
+
+void RenderBranchMenuItems(
+    GitCmdRunner& runner,
+    const std::string& branch_name,
+    bool is_remote,
+    bool is_head,
+    const std::string& upstream,
+    BranchMenuInputs& inputs,
+    const std::function<void(const std::string&)>& open_in_new_window,
+    const ConfirmFn& confirm) {
+  RenderBranchMenuItemsImpl(runner, branch_name, is_remote, is_head, upstream,
+                            inputs.rename, sizeof(inputs.rename), inputs.create,
+                            sizeof(inputs.create), inputs.upstream_create,
+                            sizeof(inputs.upstream_create), open_in_new_window,
+                            confirm);
+}
+
 void CommitContextMenu::RenderBranchMenu(int index,
                                          const std::string& branch_name,
                                          bool is_remote,
@@ -393,11 +434,12 @@ void CommitContextMenu::RenderBranchMenu(int index,
                          ImGuiInputFlags_LockThisFrame);
       ImGui::CloseCurrentPopup();
     }
+    // Remote-tracking branches are on their own label.
+    const std::string& upstream =
+        is_remote ? std::string() : ref_decorations_.GetUpstream(branch_name);
     RenderBranchMenuItems(runner_, branch_name, is_remote,
-                          branch_name == head_branch, branch_rename_input_,
-                          sizeof(branch_rename_input_), branch_create_input_,
-                          sizeof(branch_create_input_), open_in_new_window_,
-                          confirm_);
+                          branch_name == head_branch, upstream, branch_inputs_,
+                          open_in_new_window_, confirm_);
     ImGui::EndPopup();
   }
   ImGui::PopStyleVar(2);

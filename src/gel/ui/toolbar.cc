@@ -12,6 +12,7 @@
 #include "base/utf8.h"
 #include "gel/commands/busy_tracker.h"
 #include "gel/git_repo.h"
+#include "gel/ref_decorations.h"
 #include "gel/ui/git_cmd_runner.h"
 #include "gel/ui/style.h"
 #include "gel/ui/upper_panel/commit_context_menu.h"
@@ -26,10 +27,12 @@
 Toolbar::Toolbar(Delegate& delegate,
                  GitCmdRunner& runner,
                  GitRepo& git_repo,
+                 const RefDecorations& ref_decorations,
                  PersistentSettings& settings)
     : delegate_(delegate),
       runner_(runner),
       git_repo_(git_repo),
+      ref_decorations_(ref_decorations),
       settings_(settings) {}
 
 void Toolbar::Update(const SearchBar::MatchState& search_matches,
@@ -499,9 +502,8 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
                   ImGui::Separator();
                 }
                 RenderBranchMenuItems(
-                    runner_, branch, false, is_current, branch_rename_input_,
-                    sizeof(branch_rename_input_), branch_create_input_,
-                    sizeof(branch_create_input_),
+                    runner_, branch, false, is_current,
+                    ref_decorations_.GetUpstream(branch), branch_inputs_,
                     [this](const std::string& b) {
                       delegate_.OnBranchSwitchRequested(b);
                     },
