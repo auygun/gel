@@ -556,10 +556,12 @@ void WaylandFrame::SetCursor(uint32_t edge) {
       break;
   }
 
-  // As GLFW does: the double size theme above scale 1, when there is one.
+  // As GLFW does: the double size theme above buffer scale 1, when there is
+  // one. Not above content scale 1: with fractional scaling the buffer scale
+  // stays 1 and the compositor scales the cursor up, as it does GLFW's.
   wl_cursor_theme* theme = _glfw.wl.cursorTheme;
   int scale = 1;
-  if (buffer_scale_ > 1 && _glfw.wl.cursorThemeHiDPI) {
+  if (Internal(window_)->wl.bufferScale > 1 && _glfw.wl.cursorThemeHiDPI) {
     theme = _glfw.wl.cursorThemeHiDPI;
     scale = 2;
   }
