@@ -187,12 +187,16 @@ void FileList::PrepareRevert() {
       "Revert Changes?",
       "Revert selected files? Uncommitted changes will be lost.",
       [this, rp = std::move(revert_paths), cp = std::move(clean_paths)]() {
+        // Without --recurse-submodules, checkout leaves a submodule's work
+        // tree alone, so a changed submodule pointer would stay changed.
+        auto checkout_args =
+            BuildGitArgs("checkout", "--recurse-submodules", rp);
         if (!cp.empty()) {
           runner_.Run(BuildGitArgs("clean", "-f", cp), RefreshScope::kLocal);
           if (!rp.empty())
-            runner_.RunNext(BuildGitArgs("checkout", rp));
+            runner_.RunNext(std::move(checkout_args));
         } else if (!rp.empty()) {
-          runner_.Run(BuildGitArgs("checkout", rp), RefreshScope::kLocal);
+          runner_.Run(std::move(checkout_args), RefreshScope::kLocal);
         }
       });
 }
