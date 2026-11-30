@@ -79,6 +79,66 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
   bool any_toolbar_hovered = false;
   float frame_h = ImGui::GetFrameHeight();
 
+  // The current branch/HEAD and the status in front of it, right-justified
+  // on the toolbar line, never overlapped by the widgets before them.
+  auto task = runner_.task();
+  bool has_task = task != GitTask::kNone;
+  bool show_status = has_task || !head_label_.empty();
+  float spacing = ImGui::GetStyle().ItemSpacing.x;
+  float line_w = ImGui::GetContentRegionAvail().x;
+  // Status badge: a dot (yellow while a task is in progress, gray otherwise).
+  // Clicking the dot or pressing F7 opens the git console.
+  constexpr float kDotSize = 12.0f;
+  // Busy spinner in front of the dot while git commands run in the
+  // background. Its room is kept while it's hidden, so nothing moves as it
+  // comes and goes with every background git command.
+  bool git_busy = BusyTracker::Get().busy();
+  // The spinner's room and the dot, always shown.
+  float status_w = show_status ? frame_h + spacing + kDotSize : 0.0f;
+
+  // The branch name is truncated with ".." when it doesn't fit in the room
+  // the widgets leave, keeping at least its first kMinHeadChars characters.
+  // Past that, the widgets are cut off instead. A name no wider than its
+  // shortest truncation is never truncated, as that would gain nothing.
+  std::string display_head = head_label_;
+  if (!display_head.empty()) {
+    constexpr int kMinHeadChars = 5;
+    constexpr const char kEllipsis[] = "..";
+    float avail_head = line_w - widgets_width_ - spacing - status_w - spacing;
+    // Advance by full UTF-8 sequences so a multi-byte character is never
+    // cut in half (which would render as a replacement glyph).
+    size_t min_end = 0;
+    for (int n = 0; n < kMinHeadChars && min_end < head_label_.size(); ++n)
+      min_end += base::Utf8SequenceLength(head_label_, min_end);
+    std::string shortest = head_label_.substr(0, min_end) + kEllipsis;
+    float head_w = ImGui::CalcTextSize(head_label_.c_str()).x;
+    if (head_w > avail_head &&
+        head_w > ImGui::CalcTextSize(shortest.c_str()).x) {
+      display_head = std::move(shortest);
+      for (size_t i = min_end; i < head_label_.size();) {
+        i += base::Utf8SequenceLength(head_label_, i);
+        std::string trial = head_label_.substr(0, i) + kEllipsis;
+        if (ImGui::CalcTextSize(trial.c_str()).x > avail_head)
+          break;
+        display_head = std::move(trial);
+      }
+    }
+    status_w += spacing + ImGui::CalcTextSize(display_head.c_str()).x;
+  }
+
+  // The widgets are in a child window taking the rest of the line, cut off
+  // at its right edge. It scrolls sideways, without a scrollbar, so that in
+  // a window too narrow for them the horizontal mouse wheel (or Shift with
+  // the vertical one) brings the cut-off end into view.
+  float widgets_w = line_w;
+  if (show_status)
+    widgets_w -= status_w + spacing;
+  widgets_w = std::max(1.0f, std::floor(widgets_w));
+  ImGui::BeginChild(
+      "##toolbar", ImVec2(widgets_w, frame_h), ImGuiChildFlags_None,
+      ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollbar |
+          ImGuiWindowFlags_NoBackground);
+
   ImGui::SetNextItemWidth(
       ImGui::CalcTextSize("0000000000000000000000000000000000000000").x +
       ImGui::GetStyle().FramePadding.x * 2);
@@ -363,168 +423,125 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
   else
     active_field_ = Field::kNone;
 
-  if (!any_toolbar_hovered)
-    tooltip_suppressed_ = false;
+  // Width of the widgets, uncut and unscrolled, which decides the branch
+  // name's truncation.
+  float widgets_width =
+      ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetScrollX();
+  ImGui::EndChild();
+  // Ignores a change smaller than the rounding of item positions, which
+  // could otherwise change the truncation back and forth.
+  if (std::abs(widgets_width - widgets_width_) >= 1.0f) {
+    widgets_width_ = widgets_width;
+    // The truncation was decided from the old width. Draw again with the
+    // new one.
+    delegate_.OnKeepDrawingRequested();
+  }
 
-  // Right edge of the last toolbar widget (window-local X coordinate).
-  float widgets_end = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x +
-                      ImGui::GetStyle().ItemSpacing.x;
-
-  // Display current branch/HEAD and in-progress task status,
-  // right-justified on the toolbar line.
-  {
-    auto task = runner_.task();
-    bool has_task = task != GitTask::kNone;
-    std::string display_head = head_label_;
-
-    // Status badge: a dot (yellow while a task is in progress, gray
-    // otherwise). Clicking the dot or pressing F7 opens the git console.
-    constexpr float kDotSize = 12.0f;
-    float badge_w = kDotSize;
-
-    // Busy spinner in front of the dot while git commands run in the
-    // background. Its tooltip lists them.
-    bool git_busy = BusyTracker::Get().busy();
-    float spinner_gap = ImGui::GetStyle().ItemSpacing.x;
-    // The spinner and the gap after it.
-    float spinner_w = git_busy ? frame_h + spinner_gap : 0.0f;
-
-    if (has_task || !display_head.empty()) {
-      float right_edge = ImGui::GetWindowContentRegionMax().x;
-      float available =
-          right_edge - widgets_end - ImGui::GetStyle().ItemSpacing.x;
-      float status_w = spinner_w + badge_w + ImGui::GetStyle().ItemSpacing.x;
-
-      // Truncate the branch name with ellipsis when the combined text
-      // would overlap the toolbar widgets. Hide everything when the
-      // branch name no longer fits.
-      bool show_badge = true;
-      if (!display_head.empty()) {
-        float total_w = status_w + ImGui::CalcTextSize(display_head.c_str()).x;
-        if (total_w > available) {
-          float avail_head = available - status_w;
-          float ellipsis_w = ImGui::CalcTextSize("...").x;
-          if (avail_head >= ellipsis_w) {
-            display_head = "...";
-            // Advance by full UTF-8 sequences so a multi-byte character is
-            // never cut in half (which would render as a replacement glyph).
-            for (size_t i = 0; i < head_label_.size();) {
-              i += base::Utf8SequenceLength(head_label_, i);
-              std::string trial = head_label_.substr(0, i) + "...";
-              if (ImGui::CalcTextSize(trial.c_str()).x > avail_head)
-                break;
-              display_head = std::move(trial);
-            }
-          } else {
-            display_head.clear();
-            show_badge = false;
-            status_w = 0;
-          }
-        }
+  if (show_status) {
+    bool console_key = !modal_open && ImGui::IsKeyPressed(ImGuiKey_F7);
+    ImGui::SameLine(0, spacing);
+    if (git_busy) {
+      // Its tooltip lists the commands.
+      ImGui::InvisibleButton("##git_busy", ImVec2(frame_h, frame_h));
+      DrawBusySpinner(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+      // Identical commands (e.g. the commit search running git diff-tree
+      // in several processes) are listed once, with a count.
+      std::vector<std::pair<std::string, int>> counted;
+      for (auto& command : BusyTracker::Get().Commands()) {
+        auto it = std::find_if(
+            counted.begin(), counted.end(),
+            [&](const auto& entry) { return entry.first == command; });
+        if (it != counted.end())
+          ++it->second;
+        else
+          counted.emplace_back(std::move(command), 1);
       }
-
-      float text_width = status_w + ImGui::CalcTextSize(display_head.c_str()).x;
-      bool console_key = !modal_open && ImGui::IsKeyPressed(ImGuiKey_F7);
-      if (text_width > 0) {
-        ImGui::SameLine();
-        ImGui::SetCursorPosX(right_edge - text_width);
-        if (show_badge && git_busy) {
-          ImGui::InvisibleButton("##git_busy", ImVec2(frame_h, frame_h));
-          DrawBusySpinner(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-          // Identical commands (e.g. the commit search running git diff-tree
-          // in several processes) are listed once, with a count.
-          std::vector<std::pair<std::string, int>> counted;
-          for (auto& command : BusyTracker::Get().Commands()) {
-            auto it = std::find_if(
-                counted.begin(), counted.end(),
-                [&](const auto& entry) { return entry.first == command; });
-            if (it != counted.end())
-              ++it->second;
-            else
-              counted.emplace_back(std::move(command), 1);
-          }
-          std::string commands = "Running in the background:";
-          for (const auto& [command, count] : counted) {
-            commands += '\n';
-            commands += command;
-            if (count > 1)
-              commands += " (x" + std::to_string(count) + ")";
-          }
-          ItemTooltip(commands.c_str(), any_toolbar_hovered,
-                      tooltip_suppressed_);
-          ImGui::SameLine(0, spinner_gap);
-        }
-        if (show_badge) {
-          ImVec2 badge_min = ImGui::GetCursorScreenPos();
-          ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-          bool clicked = ImGui::InvisibleButton(
-              "##git_console", ImVec2(badge_w, ImGui::GetFrameHeight()));
-          ImGui::PopStyleColor();
-          if (clicked || console_key)
-            delegate_.OnConsoleWindowRequested();
-          bool hovered = ImGui::IsItemHovered();
-          ImU32 dot_color =
-              has_task ? ResolveColor(hovered ? ColorId::kBrightYellow
-                                              : ColorId::kYellow)
-                       : ResolveColor(hovered ? ColorId::kDefault
-                                              : ColorId::kTextDisabled);
-          ImGui::GetWindowDrawList()->AddCircleFilled(
-              ImVec2(badge_min.x + kDotSize * 0.5f,
-                     badge_min.y + frame_h * 0.5f),
-              kDotSize * 0.5f, dot_color);
-          char tooltip[128];
-          if (has_task)
-            snprintf(tooltip, sizeof(tooltip), "%s in progress (F7)",
-                     GetTaskName(task));
-          else
-            snprintf(tooltip, sizeof(tooltip), "Console (F7)");
-          ItemTooltip(tooltip, any_toolbar_hovered, tooltip_suppressed_);
-        }
-        if (!display_head.empty()) {
-          ImGui::SameLine();
-          ImGui::PushStyleColor(ImGuiCol_Text, ResolveColor(ColorId::kGreen));
-          ImGui::TextUnformatted(display_head.c_str());
-          ImGui::PopStyleColor();
-          if (ImGui::BeginPopupContextItem("##branch_ctx")) {
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-              ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("##branch_esc"),
-                                 ImGuiInputFlags_LockThisFrame);
-              ImGui::CloseCurrentPopup();
-            }
-            for (auto& branch : local_branches_) {
-              bool is_current = (branch == head_label_);
-              if (ImGui::BeginMenu(branch.c_str())) {
-                if (is_current) {
-                  ImGui::PushStyleColor(ImGuiCol_Text,
-                                        ResolveColor(ColorId::kGreen));
-                  ImGui::TextUnformatted("* current branch");
-                  ImGui::PopStyleColor();
-                  ImGui::Separator();
-                }
-                RenderBranchMenuItems(
-                    runner_, branch, false, is_current,
-                    ref_decorations_.GetUpstream(branch), branch_inputs_,
-                    [this](const std::string& b) {
-                      delegate_.OnBranchSwitchRequested(b);
-                    },
-                    [this](std::string_view title, std::string message,
-                           std::function<void()> on_confirm) {
-                      delegate_.OnConfirmationRequested(
-                          title, std::move(message), std::move(on_confirm));
-                    });
-                ImGui::EndMenu();
-              }
-            }
-            ImGui::EndPopup();
-          }
-          ItemTooltip(head_detached_
-                          ? "Detached HEAD\nRight-click for options"
-                          : "Current branch\nRight-click for options",
-                      any_toolbar_hovered, tooltip_suppressed_);
-        }
+      std::string commands = "Running in the background:";
+      for (const auto& [command, count] : counted) {
+        commands += '\n';
+        commands += command;
+        if (count > 1)
+          commands += " (x" + std::to_string(count) + ")";
       }
+      ItemTooltip(commands.c_str(), any_toolbar_hovered, tooltip_suppressed_);
+    } else {
+      ImGui::Dummy(ImVec2(frame_h, frame_h));
+    }
+    ImGui::SameLine(0, spacing);
+    {
+      ImVec2 badge_min = ImGui::GetCursorScreenPos();
+      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+      bool clicked =
+          ImGui::InvisibleButton("##git_console", ImVec2(kDotSize, frame_h));
+      ImGui::PopStyleColor();
+      if (clicked || console_key)
+        delegate_.OnConsoleWindowRequested();
+      bool hovered = ImGui::IsItemHovered();
+      ImU32 dot_color = has_task
+                            ? ResolveColor(hovered ? ColorId::kBrightYellow
+                                                   : ColorId::kYellow)
+                            : ResolveColor(hovered ? ColorId::kDefault
+                                                   : ColorId::kTextDisabled);
+      ImGui::GetWindowDrawList()->AddCircleFilled(
+          ImVec2(badge_min.x + kDotSize * 0.5f, badge_min.y + frame_h * 0.5f),
+          kDotSize * 0.5f, dot_color);
+      char tooltip[128];
+      if (has_task)
+        snprintf(tooltip, sizeof(tooltip), "%s in progress (F7)",
+                 GetTaskName(task));
+      else
+        snprintf(tooltip, sizeof(tooltip), "Console (F7)");
+      ItemTooltip(tooltip, any_toolbar_hovered, tooltip_suppressed_);
+    }
+    if (!display_head.empty()) {
+      ImGui::SameLine();
+      ImGui::AlignTextToFramePadding();
+      ImGui::PushStyleColor(ImGuiCol_Text, ResolveColor(ColorId::kGreen));
+      ImGui::TextUnformatted(display_head.c_str());
+      ImGui::PopStyleColor();
+      if (ImGui::BeginPopupContextItem("##branch_ctx")) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+          ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("##branch_esc"),
+                             ImGuiInputFlags_LockThisFrame);
+          ImGui::CloseCurrentPopup();
+        }
+        for (auto& branch : local_branches_) {
+          bool is_current = (branch == head_label_);
+          if (ImGui::BeginMenu(branch.c_str())) {
+            if (is_current) {
+              ImGui::PushStyleColor(ImGuiCol_Text,
+                                    ResolveColor(ColorId::kGreen));
+              ImGui::TextUnformatted("* current branch");
+              ImGui::PopStyleColor();
+              ImGui::Separator();
+            }
+            RenderBranchMenuItems(
+                runner_, branch, false, is_current,
+                ref_decorations_.GetUpstream(branch), branch_inputs_,
+                [this](const std::string& b) {
+                  delegate_.OnBranchSwitchRequested(b);
+                },
+                [this](std::string_view title, std::string message,
+                       std::function<void()> on_confirm) {
+                  delegate_.OnConfirmationRequested(title, std::move(message),
+                                                    std::move(on_confirm));
+                });
+            ImGui::EndMenu();
+          }
+        }
+        ImGui::EndPopup();
+      }
+      // Names the branch in full when the label is truncated.
+      std::string tooltip = head_detached_ ? "Detached HEAD" : "Current branch";
+      if (display_head != head_label_)
+        tooltip += ": " + head_label_;
+      tooltip += "\nRight-click for options";
+      ItemTooltip(tooltip.c_str(), any_toolbar_hovered, tooltip_suppressed_);
     }
   }
+
+  if (!any_toolbar_hovered)
+    tooltip_suppressed_ = false;
 
   if (refresh_requested)
     delegate_.OnRefreshRequested();

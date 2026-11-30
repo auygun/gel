@@ -104,6 +104,9 @@ class Toolbar {
   enum class Field { kNone = -1, kCommit, kSearch, kDiffSearch };
   Field active_field_ = Field::kNone;
   bool tooltip_suppressed_ = false;
+  // Width of the toolbar's widgets as of the last frame, before the branch
+  // name, which is truncated to fit in the room they leave.
+  float widgets_width_ = 0.0f;
 
   std::string search_term_;
   CommitSearchMode search_mode_ = CommitSearchMode::kContaining;
