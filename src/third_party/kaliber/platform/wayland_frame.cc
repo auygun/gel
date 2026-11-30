@@ -270,47 +270,69 @@ bool WaylandFrame::CreateParts() {
     wl_subsurface_place_below(part.subsurface, w->wl.surface);
     part.viewport =
         wp_viewporter_get_viewport(_glfw.wl.viewporter, part.surface);
-
-    // Only the band next to the window takes input. The region is clipped to
-    // the surface, so an edge's can run past it, whatever the window size.
-    constexpr int kLong = 0x100000;
-    constexpr int kOuter = kShadowSize - kResizeSize;
-    int x = 0, y = 0, width = kResizeSize, height = kResizeSize;
-    switch (i) {
-      case kTop:
-        y = kOuter;
-        width = kLong;
-        break;
-      case kBottom:
-        width = kLong;
-        break;
-      case kLeft:
-        x = kOuter;
-        height = kLong;
-        break;
-      case kRight:
-        height = kLong;
-        break;
-      case kTopLeft:
-        x = y = kOuter;
-        break;
-      case kTopRight:
-        y = kOuter;
-        break;
-      case kBottomLeft:
-        x = kOuter;
-        break;
-      default:  // kBottomRight
-        break;
-    }
-    wl_region* region = wl_compositor_create_region(_glfw.wl.compositor);
-    wl_region_add(region, x, y, width, height);
-    wl_surface_set_input_region(part.surface, region);
-    wl_region_destroy(region);
   }
 
   parts_created_ = true;
+  SetInputRegions();
   return true;
+}
+
+void WaylandFrame::SetInputEnabled(bool enabled) {
+  if (enabled == input_enabled_)
+    return;
+  input_enabled_ = enabled;
+  if (!parts_created_)
+    return;
+  SetInputRegions();
+  // The regions apply with the window's next frame, the subsurfaces being
+  // synchronized.
+  for (Surface& part : parts_)
+    wl_surface_commit(part.surface);
+}
+
+void WaylandFrame::SetInputRegions() {
+  for (int i = 0; i < kPartCount; ++i) {
+    // Only the band next to the window takes input. The region is clipped to
+    // the surface, so an edge's can run past it, whatever the window size.
+    // With input disabled the region is empty (not none, which would be the
+    // whole surface).
+    wl_region* region = wl_compositor_create_region(_glfw.wl.compositor);
+    if (input_enabled_) {
+      constexpr int kLong = 0x100000;
+      constexpr int kOuter = kShadowSize - kResizeSize;
+      int x = 0, y = 0, width = kResizeSize, height = kResizeSize;
+      switch (i) {
+        case kTop:
+          y = kOuter;
+          width = kLong;
+          break;
+        case kBottom:
+          width = kLong;
+          break;
+        case kLeft:
+          x = kOuter;
+          height = kLong;
+          break;
+        case kRight:
+          height = kLong;
+          break;
+        case kTopLeft:
+          x = y = kOuter;
+          break;
+        case kTopRight:
+          y = kOuter;
+          break;
+        case kBottomLeft:
+          x = kOuter;
+          break;
+        default:  // kBottomRight
+          break;
+      }
+      wl_region_add(region, x, y, width, height);
+    }
+    wl_surface_set_input_region(parts_[i].surface, region);
+    wl_region_destroy(region);
+  }
 }
 
 void WaylandFrame::CreatePointer() {

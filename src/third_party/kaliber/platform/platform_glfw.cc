@@ -501,9 +501,14 @@ void Platform::Update(double wait_timeout) {
   }
 
 #if defined(OS_LINUX)
-  // A change to the frame shows with the window's next frame.
-  if (wayland_frame_ && wayland_frame_->Update())
-    has_event_.store(true, std::memory_order_relaxed);
+  if (wayland_frame_) {
+    // A button held on the window keeps the pointer from the resize band, so
+    // a drag carries on past the window's edge.
+    wayland_frame_->SetInputEnabled(!IsAnyMouseButtonDown());
+    // A change to the frame shows with the window's next frame.
+    if (wayland_frame_->Update())
+      has_event_.store(true, std::memory_order_relaxed);
+  }
   // Keep drawing while the compositor moves the window. It does not move a
   // window it changes the state of, as when it pulls a tiled window loose,
   // until the window commits a frame for the change, and the change may come

@@ -58,6 +58,12 @@ class WaylandFrame {
   // show.
   bool Update();
 
+  // Whether the resize band takes the pointer. While a button held on the
+  // window drags something in it, the band has to let the pointer through:
+  // the compositor would move pointer focus to it, away from the window,
+  // which would see the pointer leave and lose the drag.
+  void SetInputEnabled(bool enabled);
+
  private:
   friend struct WaylandFramePointerListener;
 
@@ -90,6 +96,7 @@ class WaylandFrame {
   std::array<wl_buffer*, kPartCount> old_buffers_ = {};
   bool parts_created_ = false;
   bool parts_failed_ = false;
+  bool input_enabled_ = true;
   bool shown_ = false;
   // Scale the buffers were drawn at.
   float buffer_scale_ = 0;
@@ -114,6 +121,8 @@ class WaylandFrame {
   uint32_t cursor_edge_ = 0;
 
   bool CreateParts();
+  // Sets the parts' input regions for |input_enabled_|.
+  void SetInputRegions();
   void CreatePointer();
   void DestroyParts();
   bool CreateBuffers(float scale);
