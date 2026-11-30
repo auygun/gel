@@ -424,8 +424,12 @@ void CommitTree::RenderHeader(float width) {
     ImGui::TextUnformatted(selected_path_.c_str());
   ImGui::PopStyleColor();
   ImGui::PopClipRect();
-  ImGui::SetCursorScreenPos(
-      ImVec2(pos.x, pos.y + height + ImGui::GetStyle().ItemSpacing.y));
+  // Submit the bar as an item rather than only moving the cursor below it.
+  // Without a file there is no path text, and a cursor move alone leaves the
+  // line state of the item before the pane in place: the text viewer's search
+  // bar would put its buttons on that line, next to the header.
+  ImGui::SetCursorScreenPos(pos);
+  ImGui::Dummy(ImVec2(width, height));
 }
 
 void CommitTree::RenderMainPane(float width) {
