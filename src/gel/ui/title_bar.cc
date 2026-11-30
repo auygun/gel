@@ -81,6 +81,12 @@ void TitleBar::Update() {
 
   bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
   if (clicked && over_bar) {
+    // With no window under the mouse, ImGui takes the click for one on the
+    // void and clears the keyboard focus at the end of the frame, leaving the
+    // keys that go to the focused window (arrows in the commit list, say)
+    // dead until a click on a window. Owning the button keeps the click from
+    // it, and the focus where it was, as a native title bar does.
+    ImGui::SetKeyOwner(ImGuiKey_MouseLeft, ImHashStr("TitleBar"));
     pressed_ = hovered;
     if (hovered == Button::kNone) {
       // As GNOME's title bars do by default, maximize button or not.
