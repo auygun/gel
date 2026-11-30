@@ -152,6 +152,8 @@ class MainWindow final : public CommitHistory::Delegate,
   // Whether the tree view missed a reload while hidden.
   bool tree_stale_ = false;
   bool browsing_specific_ref_ = false;
+  // The revisions passed on the command line, shown in the window title.
+  std::string revision_range_;
   std::string window_title_;
   std::string program_path_;
 
@@ -173,7 +175,8 @@ class MainWindow final : public CommitHistory::Delegate,
   // the view is hidden, it reloads when shown again.
   void ReloadTreeSource();
   bool IsDiffViewActive() const;
-  void UpdateWindowTitle(const std::vector<std::string>& extra_args);
+  void SetRevisionRange(const std::vector<std::string>& extra_args);
+  void UpdateWindowTitle();
   void MergeWorkerData();
   void ApplyPendingStyle();
   void HandleKeyboardShortcuts();

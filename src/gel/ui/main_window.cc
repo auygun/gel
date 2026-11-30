@@ -222,7 +222,8 @@ void MainWindow::Initialize(const CommandLine& command_line) {
     git_status_.SetPathFilter(path_filter);
   }
 
-  UpdateWindowTitle(extra_args);
+  SetRevisionRange(extra_args);
+  UpdateWindowTitle();
 
   // When a branch/commit/tag is passed as a positional argument, we are
   // browsing a specific ref rather than HEAD. Staged/Unstaged rows relate
@@ -233,6 +234,7 @@ void MainWindow::Initialize(const CommandLine& command_line) {
   git_diff_.SetMergeDiffMode(settings_.merge_diff_mode);
   git_diff_.SetGitRepo(git_repo_);
   git_repo_.Init([this](bool found) {
+    UpdateWindowTitle();
     if (found) {
       Refresh();
     } else {
@@ -326,18 +328,31 @@ bool MainWindow::IsDiffForSelection() const {
          git_diff_.IsLastRunStaged() == commit_history_.IsStagedSelected();
 }
 
-void MainWindow::UpdateWindowTitle(const std::vector<std::string>& extra_args) {
-  std::string revision_range;
+void MainWindow::SetRevisionRange(const std::vector<std::string>& extra_args) {
+  revision_range_.clear();
   for (auto& arg : extra_args) {
     if (!arg.starts_with('-')) {
-      if (!revision_range.empty())
-        revision_range += ' ';
-      revision_range += arg;
+      if (!revision_range_.empty())
+        revision_range_ += ' ';
+      revision_range_ += arg;
     }
   }
-  window_title_ = std::filesystem::current_path().filename().string();
-  if (!revision_range.empty())
-    window_title_ += ": " + revision_range;
+}
+
+void MainWindow::UpdateWindowTitle() {
+  // The current directory, with its parents up to the top level of the
+  // repository. Only the directory's name until the top level is known.
+  std::filesystem::path cwd = std::filesystem::current_path();
+  std::filesystem::path dir = cwd.filename();
+  auto& toplevel = git_repo_.toplevel();
+  if (!toplevel.empty() && toplevel.has_parent_path()) {
+    std::filesystem::path rel = cwd.lexically_relative(toplevel.parent_path());
+    if (!rel.empty() && *rel.begin() != "..")
+      dir = rel;
+  }
+  window_title_ = dir.string();
+  if (!revision_range_.empty())
+    window_title_ += ": " + revision_range_;
   window_title_ += " - gel";
   platform_.SetWindowTitle(window_title_);
 }
@@ -946,6 +961,7 @@ void MainWindow::OnSearchTouchingPaths(const std::vector<std::string>& paths) {
 void MainWindow::OnDirectorySelected(const std::filesystem::path& path) {
   std::filesystem::current_path(path);
   git_repo_.Init([this](bool found) {
+    UpdateWindowTitle();
     if (found) {
       Refresh();
     } else {
@@ -953,7 +969,8 @@ void MainWindow::OnDirectorySelected(const std::filesystem::path& path) {
     }
   });
   directory_browser_.Close();
-  UpdateWindowTitle({});
+  revision_range_.clear();
+  UpdateWindowTitle();
 }
 
 void MainWindow::OnCreateRepository(const std::filesystem::path& path) {
@@ -967,10 +984,12 @@ void MainWindow::OnCreateRepository(const std::filesystem::path& path) {
     return;
   git_repo_.Init([this](bool found) {
     DCHECK(found);
+    UpdateWindowTitle();
     Refresh();
   });
   directory_browser_.Close();
-  UpdateWindowTitle({});
+  revision_range_.clear();
+  UpdateWindowTitle();
 }
 
 void MainWindow::OnBrowserDismissed() {
