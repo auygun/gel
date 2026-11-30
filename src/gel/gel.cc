@@ -315,15 +315,15 @@ std::pair<std::unique_ptr<Renderer>, std::unique_ptr<ImguiBackend>> Gel::Run(
   // frames per event so ImGui can process deferred state changes (e.g. popups
   // opening on the frame after the click).
   int redraw_frames = 1;
-  bool cursor_blinking = false;
+  in_main_loop_ = true;
   for (;;) {
     // When a text input cursor is blinking, use a short timeout so the
     // cursor animation stays visible instead of freezing when idle.
     constexpr double kCursorBlinkTimeout = 0.4;
     double wait = redraw_frames > 0
                       ? 0
-                      : (cursor_blinking ? kCursorBlinkTimeout
-                                         : std::numeric_limits<double>::max());
+                      : (cursor_blinking_ ? kCursorBlinkTimeout
+                                          : std::numeric_limits<double>::max());
     platform_->Update(wait);
     if (platform_->should_exit())
       break;
@@ -368,64 +368,16 @@ std::pair<std::unique_ptr<Renderer>, std::unique_ptr<ImguiBackend>> Gel::Run(
     if (new_event || std::exchange(keep_drawing_, false) ||
         mouse_busy_tasks_.load(std::memory_order_relaxed) > 0 ||
         BusyTracker::Get().busy() || platform_->IsAnyMouseButtonDown() ||
-        platform_->IsAnyKeyDown() || cursor_blinking || tooltip_delay_active) {
+        platform_->IsAnyKeyDown() || cursor_blinking_ || tooltip_delay_active) {
       redraw_frames = 3;
     }
     if (redraw_frames <= 0)
       continue;
     --redraw_frames;
 
-    // Rebuild the font atlas between frames (before NewFrame) so the atlas
-    // is valid for the entire frame.
-    if (pending_font_) {
-      imgui_backend_->RebuildFont(pending_font_->path,
-                                  pending_font_->face_index);
-      pending_font_.reset();
-    }
-
-    float frame_delta = timer_.Delta();
-    imgui_backend_->ProcessInput(platform_);
-
-    // Enable keyboard nav while the settings modal is open so Tab/Shift+Tab
-    // cycles through all widgets (combos, sliders, etc.), not just text inputs.
-    auto& config_flags = ImGui::GetIO().ConfigFlags;
-    if (main_window_.IsSettingsModalOpen() ||
-        main_window_.IsDirectoryBrowserOpen())
-      config_flags |= ImGuiConfigFlags_NavEnableKeyboard;
-    else
-      config_flags &= ~ImGuiConfigFlags_NavEnableKeyboard;
-
-    imgui_backend_->NewFrame(frame_delta);
-
-    // Confine the cursor to the content area while ImGui is capturing the mouse
-    // with a button held (e.g. scrollbar drag).  This prevents the cursor from
-    // reaching window decorations where GLFW/WM would consume the button
-    // release and leave ImGui's capture state stuck. Not needed when the
-    // window draws its own title bar, which can start any time (Wayland), so
-    // the capture is released then.
-    platform_->SetCursorCaptured(
-        !main_window_.using_csd() && ImGui::GetIO().WantCaptureMouse &&
-        (platform_->IsMouseButtonDown(MouseButton::Left) ||
-         platform_->IsMouseButtonDown(MouseButton::Right) ||
-         platform_->IsMouseButtonDown(MouseButton::Middle)));
-
-    TaskRunner::GetThreadLocalTaskRunner()->RunTasks<Consumer::Single>();
-
-    auto ur = main_window_.Update(
-        frame_delta, mouse_busy_tasks_.load(std::memory_order_relaxed));
-    if (ur.pending_renderer)
-      pending_renderer_ = ur.pending_renderer;
-    if (ur.pending_font)
-      pending_font_ = ur.pending_font;
-
-    cursor_blinking =
-        main_window_.IsWindowFocused() && ImGui::GetIO().WantTextInput;
-
-    renderer_->PrepareForDrawing();
-    imgui_backend_->Draw();
-    renderer_->Present();
-    EndFrame();
+    DrawFrame(/*process_input=*/true);
   }
+  in_main_loop_ = false;
 
   // Save window geometry and panel layout before exiting.
   settings_.window_maximized = platform_->IsMaximized();
@@ -447,6 +399,64 @@ std::pair<std::unique_ptr<Renderer>, std::unique_ptr<ImguiBackend>> Gel::Run(
   // of the last uploads are kept until this object goes.
   EndFrame();
   return {std::move(renderer_), std::move(imgui_backend_)};
+}
+
+void Gel::DrawFrame(bool process_input) {
+  in_frame_ = true;
+
+  // Rebuild the font atlas between frames (before NewFrame) so the atlas
+  // is valid for the entire frame.
+  if (pending_font_) {
+    imgui_backend_->RebuildFont(pending_font_->path, pending_font_->face_index);
+    pending_font_.reset();
+  }
+
+  float frame_delta = timer_.Delta();
+  // Input taken from inside Platform::Update() is left for the main loop,
+  // which goes on to take it once Update() returns.
+  if (process_input)
+    imgui_backend_->ProcessInput(platform_);
+
+  // Enable keyboard nav while the settings modal is open so Tab/Shift+Tab
+  // cycles through all widgets (combos, sliders, etc.), not just text inputs.
+  auto& config_flags = ImGui::GetIO().ConfigFlags;
+  if (main_window_.IsSettingsModalOpen() ||
+      main_window_.IsDirectoryBrowserOpen())
+    config_flags |= ImGuiConfigFlags_NavEnableKeyboard;
+  else
+    config_flags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+
+  imgui_backend_->NewFrame(frame_delta);
+
+  // Confine the cursor to the content area while ImGui is capturing the mouse
+  // with a button held (e.g. scrollbar drag).  This prevents the cursor from
+  // reaching window decorations where GLFW/WM would consume the button
+  // release and leave ImGui's capture state stuck. Not needed when the
+  // window draws its own title bar, which can start any time (Wayland), so
+  // the capture is released then.
+  platform_->SetCursorCaptured(
+      !main_window_.using_csd() && ImGui::GetIO().WantCaptureMouse &&
+      (platform_->IsMouseButtonDown(MouseButton::Left) ||
+       platform_->IsMouseButtonDown(MouseButton::Right) ||
+       platform_->IsMouseButtonDown(MouseButton::Middle)));
+
+  TaskRunner::GetThreadLocalTaskRunner()->RunTasks<Consumer::Single>();
+
+  auto ur = main_window_.Update(
+      frame_delta, mouse_busy_tasks_.load(std::memory_order_relaxed));
+  if (ur.pending_renderer)
+    pending_renderer_ = ur.pending_renderer;
+  if (ur.pending_font)
+    pending_font_ = ur.pending_font;
+
+  cursor_blinking_ =
+      main_window_.IsWindowFocused() && ImGui::GetIO().WantTextInput;
+
+  renderer_->PrepareForDrawing();
+  imgui_backend_->Draw();
+  renderer_->Present();
+  EndFrame();
+  in_frame_ = false;
 }
 
 void Gel::OnBusyChanged(bool busy) {
@@ -473,6 +483,15 @@ void Gel::OnFramebufferResized(int width, int height) {
                     height != renderer_->GetFramebufferHeight())) {
     renderer_->OnFramebufferResized(width, height);
   }
+}
+
+void Gel::OnRedrawNeeded() {
+  // Only between the main loop's frames: not before the loop has set up what a
+  // frame draws, nor from inside a frame, should it run a loop of its own that
+  // asks for the window to be painted (a native dialog).
+  if (!in_main_loop_ || in_frame_)
+    return;
+  DrawFrame(/*process_input=*/false);
 }
 
 void Gel::LostFocus() {

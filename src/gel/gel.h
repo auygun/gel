@@ -61,6 +61,11 @@ class Gel final : public eng::PlatformObserver, public GraphicsDelegate {
   MainWindow main_window_;
 
   bool keep_drawing_ = false;
+  bool cursor_blinking_ = false;
+  // Frames can be drawn: the main loop is running.
+  bool in_main_loop_ = false;
+  // A frame is being drawn.
+  bool in_frame_ = false;
   // Work the user is waiting on, shown by the mouse spinner: stepping to a
   // search match and external tools starting. Background git commands are
   // tracked by BusyTracker and shown in the toolbar instead.
@@ -72,6 +77,10 @@ class Gel final : public eng::PlatformObserver, public GraphicsDelegate {
   bool IsDarkMode() const;
   bool CreateRenderer(eng::RendererType type);
   void OnBusyChanged(bool busy);
+  // Runs one ImGui frame and presents it. |process_input| takes the input the
+  // platform gathered in its last update, which a frame drawn from inside the
+  // update leaves for the next one.
+  void DrawFrame(bool process_input);
   // Destroys the textures of the images removed before the frame just
   // presented, and frees the pixels uploaded the frame before.
   void EndFrame();
@@ -89,6 +98,7 @@ class Gel final : public eng::PlatformObserver, public GraphicsDelegate {
   void OnWindowCreated() final;
   void OnWindowDestroyed() final;
   void OnFramebufferResized(int width, int height) final;
+  void OnRedrawNeeded() final;
   void LostFocus() final;
   void GainedFocus() final;
 };

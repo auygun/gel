@@ -434,6 +434,21 @@ void Platform::CreateMainWindow(bool use_opengl, int width, int height) {
         p->has_pending_resize_ = true;
       });
 
+#if defined(OS_WIN)
+  // While the user resizes the window by its frame, Windows runs a loop of its
+  // own, from which glfwPollEvents() returns only when the button is released.
+  // The window would show its old contents until then. Each step of the resize
+  // asks for the window to be painted again: draw it from here.
+  glfwSetWindowRefreshCallback(window_, [](GLFWwindow* w) {
+    auto* p = static_cast<Platform*>(glfwGetWindowUserPointer(w));
+    if (!p->has_pending_resize_ || !p->observer_)
+      return;
+    p->has_pending_resize_ = false;
+    p->observer_->OnFramebufferResized(p->pending_width_, p->pending_height_);
+    p->observer_->OnRedrawNeeded();
+  });
+#endif
+
   glfwSetWindowFocusCallback(window_, [](GLFWwindow* w, int focused) {
     auto* p = static_cast<Platform*>(glfwGetWindowUserPointer(w));
     p->has_event_.store(true, std::memory_order_relaxed);
