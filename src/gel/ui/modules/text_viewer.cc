@@ -73,10 +73,17 @@ void TextViewer::NavigateSearch(int direction) {
     const TextViewerSearch::Match& m = search_.matches()[current];
     search_.NavigateFrom(m.line, m.offset, direction);
   } else {
-    // No current match yet. Jump to the first visible match.
+    // No current match yet. Start from the view: down from its top, or up
+    // from its bottom.
     float lh = 2.0f * std::ceil(ImGui::GetTextLineHeight() * 0.5f);
-    int top_line = lh > 0 ? static_cast<int>(prev_scroll_y_ / lh) : 0;
-    search_.NavigateFrom(top_line, -1, 1);
+    if (lh <= 0) {
+      search_.NavigateFrom(0, -1, direction);
+    } else if (direction > 0) {
+      search_.NavigateFrom(static_cast<int>(prev_scroll_y_ / lh), -1, 1);
+    } else {
+      float bottom = prev_scroll_y_ + std::max(0.0f, view_height_ - 1.0f);
+      search_.NavigateFrom(static_cast<int>(bottom / lh) + 1, -1, -1);
+    }
   }
 }
 
@@ -464,6 +471,8 @@ void TextViewer::Update(float width,
     scrollbar_held_ = scrollbar_active;
     if (scrollbar_active)
       user_moved_view_ = true;
+
+    view_height_ = ImGui::GetCurrentWindowRead()->InnerRect.GetHeight();
 
     // Freeze the item count while the scrollbar is held to prevent jumps.
     // Always clamp to the actual size to avoid out-of-bounds access when the

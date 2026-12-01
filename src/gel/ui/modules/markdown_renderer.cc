@@ -520,6 +520,9 @@ bool MarkdownRenderer::RenderBlocks() {
 
   // Clear text_rects_ for this frame.
   text_rects_.clear();
+  const ImRect& view = ImGui::GetCurrentWindowRead()->InnerRect;
+  view_top_ = view.Min.y;
+  view_bottom_ = view.Max.y;
 
   // Normalize selection for rendering.
   int s_block = sel_start_block_, s_char = sel_start_char_;
@@ -869,9 +872,13 @@ void MarkdownRenderer::UpdateSearchBar(const FindRequest& find) {
 
   // Escape closes the bar. Skipped while the content's context menu is open so
   // that its own Escape handler runs first.
+  // Closing drops the current match, so F3 starts from the view again.
   if (search.close_requested ||
-      (!context_menu_open_ && ImGui::IsKeyPressed(ImGuiKey_Escape)))
+      (!context_menu_open_ && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
     search_active_ = false;
+    current_match_ = -1;
+    scroll_to_match_ = -1;
+  }
 }
 
 bool MarkdownRenderer::Render(const char* id, ImVec2 size) {
@@ -965,13 +972,29 @@ void MarkdownRenderer::StepMatch(int direction) {
   int count = static_cast<int>(matches_.size());
   if (count == 0)
     return;
-  int next;
-  if (direction > 0)
-    next = current_match_ < 0 ? 0 : (current_match_ + 1) % count;
+  if (current_match_ >= 0) {
+    SetCurrentMatch(direction > 0 ? (current_match_ + 1) % count
+                                  : (current_match_ - 1 + count) % count);
+    return;
+  }
+
+  // No current match yet. Start from the view, using the text laid out on the
+  // last frame: down from the first line in view, or up from the last one.
+  const TextRect* from = nullptr;
+  for (const TextRect& r : text_rects_) {
+    if (r.y < view_top_ || r.y + r.h > view_bottom_)
+      continue;
+    if (!from || direction < 0)
+      from = &r;
+    if (direction > 0)
+      break;
+  }
+  if (!from)
+    SetCurrentMatch(direction > 0 ? 0 : count - 1);
+  else if (direction > 0)
+    StepMatchFrom(from->block, from->char_start - 1, 1);
   else
-    next =
-        current_match_ < 0 ? count - 1 : (current_match_ - 1 + count) % count;
-  SetCurrentMatch(next);
+    StepMatchFrom(from->block, from->char_end, -1);
 }
 
 void MarkdownRenderer::StepMatchFrom(int block, int offset, int direction) {

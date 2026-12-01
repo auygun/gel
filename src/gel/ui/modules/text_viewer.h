@@ -208,6 +208,8 @@ class TextViewer {
     bool operator==(const FindSelection&) const = default;
   };
   FindSelection last_find_selection_;
+  // Height of the content's view, as of the last Update().
+  float view_height_ = 0;
 
   void UpdateSearchBar(std::span<const std::string> content,
                        base::MatchOptions* match_options,
@@ -218,7 +220,8 @@ class TextViewer {
   // returns the jump to make.
   FindRequest HandleFindShortcuts(std::span<const std::string> content);
   // Jumps to the next (|direction| > 0) or previous match from the current
-  // one, or to the first visible match while there is no current one.
+  // one. Without one, to the first match from the top of the view going down,
+  // or from its bottom going up.
   void NavigateSearch(int direction);
   void HandleKeyboardShortcuts(std::span<const std::string> content,
                                int s_line,

@@ -105,6 +105,10 @@ class MarkdownRenderer {
   int scroll_heading_dir_ = 0;
 
   std::vector<TextRect> text_rects_;
+  // Screen-space vertical extent of the document's view, as of the last
+  // Render(), to tell which of |text_rects_| are in view.
+  float view_top_ = 0;
+  float view_bottom_ = 0;
 
   // Character-level text selection state.
   int sel_start_block_ = -1;
@@ -147,7 +151,8 @@ class MarkdownRenderer {
   void FindMatches(const base::SearchTerm& needle);
   void SetCurrentMatch(int index);
   // Moves to the next (|direction| > 0) or previous match from the current
-  // one, wrapping around.
+  // one, wrapping around. Without one, to the first match from the top of the
+  // view going down, or from its bottom going up.
   void StepMatch(int direction);
   // Moves to the first match after (|block|, |offset|) when |direction| > 0,
   // or the last one before it otherwise, wrapping around.
