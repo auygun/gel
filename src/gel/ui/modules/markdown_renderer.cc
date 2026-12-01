@@ -799,7 +799,48 @@ bool MarkdownRenderer::RenderBlocks() {
   return link_activated;
 }
 
-void MarkdownRenderer::UpdateSearchBar() {
+MarkdownRenderer::FindRequest MarkdownRenderer::HandleFindShortcuts() {
+  const ImGuiIO& io = ImGui::GetIO();
+  if (io.KeyAlt || io.KeySuper || !ImGui::IsKeyPressed(ImGuiKey_F3))
+    return {};
+
+  FindRequest find;
+  find.direction = io.KeyShift ? -1 : 1;
+  if (io.KeyCtrl) {
+    // Search for the selected text, from the selection. Only a selection
+    // within a block, as the search matches within blocks.
+    int sb = sel_start_block_, sc = sel_start_char_;
+    int eb = sel_end_block_, ec = sel_end_char_;
+    if (sb > eb || (sb == eb && sc > ec)) {
+      std::swap(sb, eb);
+      std::swap(sc, ec);
+    }
+    if (sb < 0 || sb != eb)
+      return {};
+    std::string text = GetSelectedText();
+    if (text.empty())
+      return {};
+    // Pressed again on the same selection, carry on from the match the last
+    // press found rather than finding it again.
+    FindSelection selection{sb, sc, ec};
+    bool repeat = search_active_ && selection == last_find_selection_ &&
+                  text == search_bar_.term() && current_match_ >= 0;
+    last_find_selection_ = selection;
+    if (!repeat) {
+      search_bar_.SetTerm(text);
+      find.block = sb;
+      find.offset = sc;
+    }
+  }
+
+  search_active_ = true;
+  // Nothing to find yet: take the user to the field to type a term.
+  if (search_bar_.empty())
+    search_bar_.Focus();
+  return find;
+}
+
+void MarkdownRenderer::UpdateSearchBar(const FindRequest& find) {
   SearchBar::Options opts;
   opts.id = "md_search";
   opts.match_counter = true;
@@ -819,16 +860,12 @@ void MarkdownRenderer::UpdateSearchBar() {
     last_needle_ = std::move(needle);
   }
 
-  int count = static_cast<int>(matches_.size());
-  if (count > 0 && (search.next || search.prev)) {
-    int next;
-    if (search.next)
-      next = current_match_ < 0 ? 0 : (current_match_ + 1) % count;
-    else
-      next =
-          current_match_ < 0 ? count - 1 : (current_match_ - 1 + count) % count;
-    SetCurrentMatch(next);
-  }
+  if (find.direction != 0 && find.block >= 0)
+    StepMatchFrom(find.block, find.offset, find.direction);
+  else if (find.direction != 0)
+    StepMatch(find.direction);
+  else if (search.next || search.prev)
+    StepMatch(search.next ? 1 : -1);
 
   // Escape closes the bar. Skipped while the content's context menu is open so
   // that its own Escape handler runs first.
@@ -844,8 +881,11 @@ bool MarkdownRenderer::Render(const char* id, ImVec2 size) {
     search_bar_.Focus();
   }
 
+  // F3 and its variants work while the search field has focus too.
+  FindRequest find = HandleFindShortcuts();
+
   if (search_active_)
-    UpdateSearchBar();
+    UpdateSearchBar(find);
 
   // Keep the window padding despite having no border, so the text stays clear
   // of the rounded corners of the frame.
@@ -918,6 +958,45 @@ void MarkdownRenderer::SetCurrentMatch(int index) {
   if (index >= 0 && index < static_cast<int>(matches_.size())) {
     current_match_ = index;
     scroll_to_match_ = index;
+  }
+}
+
+void MarkdownRenderer::StepMatch(int direction) {
+  int count = static_cast<int>(matches_.size());
+  if (count == 0)
+    return;
+  int next;
+  if (direction > 0)
+    next = current_match_ < 0 ? 0 : (current_match_ + 1) % count;
+  else
+    next =
+        current_match_ < 0 ? count - 1 : (current_match_ - 1 + count) % count;
+  SetCurrentMatch(next);
+}
+
+void MarkdownRenderer::StepMatchFrom(int block, int offset, int direction) {
+  int count = static_cast<int>(matches_.size());
+  if (count == 0)
+    return;
+  auto before = [](const Match& m, std::pair<int, int> pos) {
+    return m.block < pos.first ||
+           (m.block == pos.first && m.offset < pos.second);
+  };
+  std::pair<int, int> pos(block, offset);
+  if (direction > 0) {
+    // First match starting after |pos|.
+    int i = 0;
+    while (i < count &&
+           (before(matches_[i], pos) ||
+            (matches_[i].block == block && matches_[i].offset == offset)))
+      i++;
+    SetCurrentMatch(i < count ? i : 0);
+  } else {
+    // Last match starting before |pos|.
+    int i = count - 1;
+    while (i >= 0 && !before(matches_[i], pos))
+      i--;
+    SetCurrentMatch(i >= 0 ? i : count - 1);
   }
 }
 

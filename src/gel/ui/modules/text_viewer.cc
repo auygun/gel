@@ -67,9 +67,67 @@ int TextViewer::GetTopVisibleLine() const {
   return top_visible_line_;
 }
 
+void TextViewer::NavigateSearch(int direction) {
+  int current = search_.current();
+  if (current >= 0 && current < static_cast<int>(search_.matches().size())) {
+    const TextViewerSearch::Match& m = search_.matches()[current];
+    search_.NavigateFrom(m.line, m.offset, direction);
+  } else {
+    // No current match yet. Jump to the first visible match.
+    float lh = 2.0f * std::ceil(ImGui::GetTextLineHeight() * 0.5f);
+    int top_line = lh > 0 ? static_cast<int>(prev_scroll_y_ / lh) : 0;
+    search_.NavigateFrom(top_line, -1, 1);
+  }
+}
+
+TextViewer::FindRequest TextViewer::HandleFindShortcuts(
+    std::span<const std::string> content) {
+  const ImGuiIO& io = ImGui::GetIO();
+  if (io.KeyAlt || io.KeySuper || !ImGui::IsKeyPressed(ImGuiKey_F3))
+    return {};
+
+  FindRequest find;
+  find.direction = io.KeyShift ? -1 : 1;
+  if (io.KeyCtrl) {
+    // Search for the selected text, from the selection. Only a selection
+    // within a line, as the search matches within lines.
+    int sl = sel_start_line_, sc = sel_start_char_;
+    int el = sel_end_line_, ec = sel_end_char_;
+    if (sl > el || (sl == el && sc > ec)) {
+      std::swap(sl, el);
+      std::swap(sc, ec);
+    }
+    if (sl < 0 || sl != el || sl >= static_cast<int>(content.size()))
+      return {};
+    std::string text = ExtractSelectedText(content, sl, sc, el, ec);
+    if (text.empty())
+      return {};
+    // Pressed again on the same selection, carry on from the match the last
+    // press found rather than finding it again.
+    FindSelection selection{sl, sc, ec};
+    bool repeat = search_active_ && selection == last_find_selection_ &&
+                  text == search_bar_.term() && search_.current() >= 0;
+    last_find_selection_ = selection;
+    if (!repeat) {
+      search_bar_.SetTerm(text);
+      // Selection offsets skip the \x01 prefix, match offsets don't.
+      const std::string& line = content[sl];
+      find.line = sl;
+      find.offset = sc + (!line.empty() && line[0] == '\x01' ? 1 : 0);
+    }
+  }
+
+  search_active_ = true;
+  // Nothing to find yet: take the user to the field to type a term.
+  if (search_bar_.empty())
+    search_bar_.Focus();
+  return find;
+}
+
 void TextViewer::UpdateSearchBar(std::span<const std::string> content,
                                  base::MatchOptions* match_options,
-                                 bool has_focus) {
+                                 bool has_focus,
+                                 const FindRequest& find) {
   // Process a chunk of search work before drawing the bar, so the match
   // counter and the navigation buttons see the current term's results.
   search_.Update(search_bar_.term(), *match_options, content);
@@ -89,16 +147,14 @@ void TextViewer::UpdateSearchBar(std::span<const std::string> content,
   opts.history = search_history_;
   SearchBar::Result search = search_bar_.Update(opts, match_options);
 
-  if (!search_.matches().empty() && (search.next || search.prev)) {
-    if (search_.current() < 0) {
-      // No current match yet. Jump to the first visible match.
-      float lh = 2.0f * std::ceil(ImGui::GetTextLineHeight() * 0.5f);
-      int top_line = lh > 0 ? static_cast<int>(prev_scroll_y_ / lh) : 0;
-      search_.NavigateToLine(top_line);
-    } else {
-      search_.Navigate(search.next ? 1 : -1);
-    }
-  }
+  // Made after the search's Update() above, which drops a pending jump when
+  // the term changed, as Ctrl+F3 does.
+  if (find.direction != 0 && find.line >= 0)
+    search_.NavigateFrom(find.line, find.offset, find.direction);
+  else if (find.direction != 0)
+    NavigateSearch(find.direction);
+  else if (search.next || search.prev)
+    NavigateSearch(search.next ? 1 : -1);
 
   // Escape or close button closes the search bar.
   // Block if a non-modal popup (context menu) is open, or if a modal
@@ -151,11 +207,16 @@ void TextViewer::Update(float width,
     search_bar_.Focus();
   }
 
+  // F3 and its variants work while the search field has focus too.
+  FindRequest find;
+  if (!blocked_by_modal && has_focus)
+    find = HandleFindShortcuts(content);
+
   ImGui::BeginGroup();
 
   // Search bar.
   if (search_active_)
-    UpdateSearchBar(content, match_options, has_focus);
+    UpdateSearchBar(content, match_options, has_focus, find);
 
   float line_height = 2.0f * std::ceil(ImGui::GetTextLineHeight() * 0.5f);
 

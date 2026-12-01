@@ -26,6 +26,7 @@ bool TextViewerSearch::Update(const std::string& term,
     search_progress_ = 0;
     last_count_ = line_count;
     search_complete_ = term_.empty();
+    pending_ = false;
   } else if (!term_.empty() && line_count != last_count_) {
     if (last_count_ < 0) {
       // Content changed entirely. Full rebuild.
@@ -34,6 +35,7 @@ bool TextViewerSearch::Update(const std::string& term,
       search_progress_ = 0;
       search_complete_ = false;
       settle_frames_ = 0;
+      pending_ = false;
     } else if (line_count > last_count_) {
       // New lines streamed in. Resume searching from where we left off.
       search_progress_ = std::min(search_progress_, last_count_);
@@ -71,38 +73,68 @@ bool TextViewerSearch::Update(const std::string& term,
     }
   }
 
+  ResolvePending();
   return !search_complete_;
 }
 
-void TextViewerSearch::Navigate(int direction) {
-  if (matches_.empty())
-    return;
-  int n = static_cast<int>(matches_.size());
-  if (current_ < 0)
-    current_ = direction > 0 ? 0 : n - 1;
-  else
-    current_ = ((current_ + direction) % n + n) % n;
-  scroll_to_current_ = true;
+void TextViewerSearch::NavigateFrom(int line, int offset, int direction) {
+  pending_ = true;
+  pending_from_ = {line, offset};
+  pending_direction_ = direction;
+  ResolvePending();
 }
 
-void TextViewerSearch::NavigateToLine(int line) {
-  if (matches_.empty())
+void TextViewerSearch::ResolvePending() {
+  if (!pending_)
     return;
-  auto it = std::lower_bound(matches_.begin(), matches_.end(), line,
-                             [](const Match& m, int l) { return m.line < l; });
-  current_ = static_cast<int>(it - matches_.begin());
-  if (current_ >= static_cast<int>(matches_.size()))
-    current_ = 0;
-  scroll_to_current_ = true;
+
+  // Lines are searched in order, so the matches found so far are every match
+  // in the lines before |search_progress_|, in order.
+  bool searched_all = search_complete_ || search_progress_ >= last_count_;
+  auto before = [](const Match& a, const Match& b) {
+    return a.line < b.line || (a.line == b.line && a.offset < b.offset);
+  };
+  int n = static_cast<int>(matches_.size());
+  int index;
+  if (pending_direction_ > 0) {
+    auto it = std::upper_bound(matches_.begin(), matches_.end(), pending_from_,
+                               before);
+    if (it != matches_.end())
+      index = static_cast<int>(it - matches_.begin());
+    else if (searched_all)
+      index = n > 0 ? 0 : -1;  // Wrap around to the first match.
+    else
+      return;
+  } else {
+    // The matches before the anchor are all known once its line is searched.
+    if (!searched_all && search_progress_ <= pending_from_.line)
+      return;
+    auto it = std::lower_bound(matches_.begin(), matches_.end(), pending_from_,
+                               before);
+    if (it != matches_.begin())
+      index = static_cast<int>(it - matches_.begin()) - 1;
+    else if (searched_all)
+      index = n - 1;  // Wrap around to the last match.
+    else
+      return;
+  }
+
+  pending_ = false;
+  if (index >= 0) {
+    current_ = index;
+    scroll_to_current_ = true;
+  }
 }
 
 void TextViewerSearch::Cancel() {
   current_ = -1;
+  pending_ = false;
 }
 
 void TextViewerSearch::Reset() {
   current_ = -1;
   last_count_ = -1;
+  pending_ = false;
 }
 
 bool TextViewerSearch::ConsumeScrollRequest() {

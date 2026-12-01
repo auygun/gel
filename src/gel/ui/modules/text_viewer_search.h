@@ -35,11 +35,12 @@ class TextViewerSearch {
               base::MatchOptions options,
               std::span<const std::string> content);
 
-  // Navigates to the next (direction=1) or previous (direction=-1) match.
-  void Navigate(int direction);
-
-  // Navigates to the first match at or past |line|.
-  void NavigateToLine(int line);
+  // Navigates to the first match after (|line|, |offset|) when |direction| >
+  // 0, or to the last one before it otherwise, wrapping around at the ends.
+  // |offset| is a byte offset into the line, -1 for its start. While the
+  // search hasn't got far enough to tell, the jump waits for it; navigating
+  // again, a new term or new content drops it.
+  void NavigateFrom(int line, int offset, int direction);
 
   // Cancels the current search.
   void Cancel();
@@ -66,6 +67,14 @@ class TextViewerSearch {
 
   std::string buf_;  // Reusable fold buffer, avoids per-line allocations.
   bool scroll_to_current_ = false;
+
+  // Jump queued by NavigateFrom(), waiting for the search to reach it.
+  bool pending_ = false;
+  Match pending_from_ = {};
+  int pending_direction_ = 0;
+
+  // Applies the pending jump once the matches found so far settle it.
+  void ResolvePending();
 };
 
 #endif  // GEL_UI_MODULES_TEXT_VIEWER_SEARCH_H

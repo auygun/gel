@@ -20,7 +20,9 @@ struct ImDrawList;
 // - Efficient rendering via ImGuiListClipper
 // - Character-level text selection (click, drag, double-click word select)
 // - Double-precision scrolling for very large content
-// - Built-in search bar (Ctrl+F) with time-sliced incremental search
+// - Built-in search bar (Ctrl+F) with time-sliced incremental search, F3 /
+//   Shift+F3 for the next / previous match and Ctrl+F3 / Ctrl+Shift+F3 to
+//   search for the selected text
 // - Selection and search match highlighting
 // - Keyboard shortcuts (Ctrl+A, Ctrl+C, Ctrl+F)
 // - Context menu (Select all, Copy)
@@ -188,9 +190,36 @@ class TextViewer {
   ImVec2 content_top_right_{0, 0};
   std::function<void()> search_in_progress_callback_;
 
+  // A jump to a match asked for by a shortcut, for UpdateSearchBar() to make
+  // once the search has caught up with the term.
+  struct FindRequest {
+    int direction = 0;  // 1 for the next match, -1 for the previous, 0 none.
+    // Where to search from: a byte offset into a content line. A negative
+    // line searches from the current match, or the top of the view.
+    int line = -1;
+    int offset = -1;
+  };
+
+  // The selection Ctrl+F3 last searched for.
+  struct FindSelection {
+    int line = -1;
+    int start = 0;
+    int end = 0;
+    bool operator==(const FindSelection&) const = default;
+  };
+  FindSelection last_find_selection_;
+
   void UpdateSearchBar(std::span<const std::string> content,
                        base::MatchOptions* match_options,
-                       bool has_focus);
+                       bool has_focus,
+                       const FindRequest& find);
+  // Handles F3 / Shift+F3 and, with a selection, Ctrl+F3 / Ctrl+Shift+F3:
+  // opens the bar, putting the selected text in it for the latter, and
+  // returns the jump to make.
+  FindRequest HandleFindShortcuts(std::span<const std::string> content);
+  // Jumps to the next (|direction| > 0) or previous match from the current
+  // one, or to the first visible match while there is no current one.
+  void NavigateSearch(int direction);
   void HandleKeyboardShortcuts(std::span<const std::string> content,
                                int s_line,
                                int s_char,

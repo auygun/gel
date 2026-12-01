@@ -1,9 +1,10 @@
 # Gel Help
 
 Press **Ctrl+F** to search this help, with the same case and whole-word
-toggles as the other search bars. **Enter** jumps to the next match,
-**Shift+Enter** to the previous. **Tab** / **Shift+Tab** jump to the next /
-previous section heading.
+toggles as the other search bars. **Enter** or **F3** jumps to the next
+match, **Shift+Enter** or **Shift+F3** to the previous. With text selected,
+**Ctrl+F3** / **Ctrl+Shift+F3** search for it and jump to the next / previous
+match. **Tab** / **Shift+Tab** jump to the next / previous section heading.
 
 Gel is a graphical repository browser for Git. It visualizes commit history and
 diffs, and supports operations like cherry-picking, reverting, rebasing, and
@@ -117,6 +118,10 @@ window menu. Drag the window's shadow to resize it.
 - **Ctrl+L** -- Clear path filter
 - **Ctrl+F** -- Open/focus the search bar of the diff, or of the file in the
   file tree view
+- **F3 / Shift+F3** -- Jump to the next / previous match of the diff, file or
+  console search
+- **Ctrl+F3 / Ctrl+Shift+F3** -- Search for the selected text and jump to its
+  next / previous match
 - **Ctrl+A** -- Select all diff content
 - **Ctrl+C** -- Copy selected text to clipboard
 - **Ctrl+T** -- Stage selected file(s) to commit (unstaged view)
@@ -555,8 +560,11 @@ browser** and **Copy link URL**.
 
 Press **Ctrl+F** to open a search bar within the diff viewer.
 
-- Type a term and press **Enter** to jump to the next match.
-- **Shift+Enter** jumps to the previous match.
+- Type a term and press **Enter** or **F3** to jump to the next match.
+- **Shift+Enter** or **Shift+F3** jumps to the previous match.
+- With text selected in the diff, **Ctrl+F3** searches for it and jumps to the
+  next match, **Ctrl+Shift+F3** to the previous one. The selection has to be
+  within one line.
 - Arrow buttons next to the search field navigate between matches.
 - **Up** / **Down** step through earlier diff search terms, kept separately
   from the commit search's.

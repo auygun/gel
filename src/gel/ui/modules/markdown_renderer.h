@@ -18,9 +18,9 @@
 // inline bold/code, and text search with match highlighting.
 //
 // Owns everything about searching the document it holds: the search bar, the
-// matches, the Ctrl+F and Escape gestures and the case-sensitivity toggle. The
-// caller places the widget and is told, through search_active(), when the bar
-// has a claim on Escape.
+// matches, the Ctrl+F, F3 and Escape gestures and the case-sensitivity toggle.
+// The caller places the widget and is told, through search_active(), when the
+// bar has a claim on Escape.
 class MarkdownRenderer {
  public:
   class Delegate {
@@ -120,9 +120,38 @@ class MarkdownRenderer {
   int sel_anchor_end_ = 0;
   bool context_menu_open_ = false;
 
-  void UpdateSearchBar();
+  // Where a shortcut asked to jump from, for UpdateSearchBar(). See
+  // HandleFindShortcuts().
+  struct FindRequest {
+    int direction = 0;  // 1 for the next match, -1 for the previous, 0 none.
+    // Searches from this character of the block's search_text when >= 0,
+    // otherwise from the current match.
+    int block = -1;
+    int offset = 0;
+  };
+
+  // The selection Ctrl+F3 last searched for.
+  struct FindSelection {
+    int block = -1;
+    int start = 0;
+    int end = 0;
+    bool operator==(const FindSelection&) const = default;
+  };
+  FindSelection last_find_selection_;
+
+  void UpdateSearchBar(const FindRequest& find);
+  // Handles F3 / Shift+F3 and, with a selection, Ctrl+F3 / Ctrl+Shift+F3:
+  // opens the bar, putting the selected text in it for the latter, and
+  // returns the jump to make.
+  FindRequest HandleFindShortcuts();
   void FindMatches(const base::SearchTerm& needle);
   void SetCurrentMatch(int index);
+  // Moves to the next (|direction| > 0) or previous match from the current
+  // one, wrapping around.
+  void StepMatch(int direction);
+  // Moves to the first match after (|block|, |offset|) when |direction| > 0,
+  // or the last one before it otherwise, wrapping around.
+  void StepMatchFrom(int block, int offset, int direction);
 
   // Renders the document blocks. Expects to be inside the child window.
   bool RenderBlocks();
