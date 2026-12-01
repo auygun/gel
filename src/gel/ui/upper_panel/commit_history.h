@@ -130,6 +130,10 @@ class CommitHistory {
   bool tag_tooltip_suppressed_ = false;
   // Scroll distance not yet applied while autoscrolling a label drag.
   float autoscroll_remainder_ = 0.0f;
+  // Whether the table had the mouse wheel when ImGui handled it this frame.
+  bool wheel_owned_ = false;
+  // Wheel input, in rows, not yet scrolled.
+  float wheel_rows_ = 0.0f;
   std::string info_message_;
 
   // A selection history entry. Stored row-independently so entries stay valid

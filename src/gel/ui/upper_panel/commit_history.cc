@@ -591,8 +591,60 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
         if (scroll_y >= max_scroll || snapped > max_scroll)
           snapped = max_scroll;
         ImGui::SetScrollY(snapped);
+
+        // Scroll by whole rows on the mouse wheel. ImGui scrolls by a
+        // fraction of the wheel input, and on Linux wheels and touchpads
+        // report small fractional amounts many times per notch. Each of those
+        // would land on a fractional row for a frame before the snap above
+        // pulled it back, making the list wobble. Instead, take the wheel
+        // from ImGui and add up the input until it makes a whole row. Like
+        // ImGui, a unit of wheel input moves five rows (at most two thirds of
+        // the view), and Ctrl or Shift (horizontal) leaves the list alone.
+        if (ImGui::IsWindowHovered(
+                ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+          ImGui::SetKeyOwner(ImGuiKey_MouseWheelY,
+                             ImGui::GetID("##history_wheel"));
+          const ImGuiIO& io = ImGui::GetIO();
+          float wheel = io.MouseWheel;
+          // ImGui already scrolled on the first hovered frame, before the
+          // wheel was taken from it.
+          if (!wheel_owned_ || io.KeyCtrl || io.MouseWheelRequestAxisSwap)
+            wheel = 0.0f;
+          float window_rows = ImGui::GetWindowHeight() / row_height;
+          float rows_per_unit =
+              std::max(1.0f, std::min(5.0f, std::floor(window_rows * 0.67f)));
+          if (wheel != 0.0f) {
+            // Drop what is left over from scrolling the other way.
+            if ((wheel > 0.0f) != (wheel_rows_ > 0.0f))
+              wheel_rows_ = 0.0f;
+            wheel_rows_ += wheel * rows_per_unit;
+            // Whole notches are scaled by inexact factors (e.g. 0.6f * 5), so
+            // allow for a tiny shortfall when taking the whole rows out.
+            float rows =
+                std::trunc(wheel_rows_ + (wheel_rows_ > 0.0f ? 1e-3f : -1e-3f));
+            if (rows != 0.0f) {
+              wheel_rows_ -= rows;
+              // Wheel up (positive) scrolls toward the top. Step from the
+              // nearest row so leaving the bottom, which isn't row-aligned,
+              // lands on a row boundary.
+              double top_row = std::round(static_cast<double>(snapped) /
+                                          static_cast<double>(row_height)) -
+                               static_cast<double>(rows);
+              double target =
+                  std::clamp(top_row * static_cast<double>(row_height), 0.0,
+                             static_cast<double>(max_scroll));
+              ImGui::SetScrollY(static_cast<float>(target));
+            }
+          }
+          wheel_owned_ = true;
+        } else {
+          wheel_owned_ = false;
+          wheel_rows_ = 0.0f;
+        }
       } else {
         ImGui::SetScrollY(0);
+        wheel_owned_ = false;
+        wheel_rows_ = 0.0f;
       }
 
       auto commit_history = git_log_.GetCommits();
