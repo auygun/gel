@@ -86,4 +86,7 @@ void DrawGitFirstIcon();
 // Close icon (x).
 void DrawCloseIcon();
 
+// Three horizontal bars, for a button opening a menu of actions.
+void DrawHamburgerIcon();
+
 #endif  // GEL_UI_ICONS_H

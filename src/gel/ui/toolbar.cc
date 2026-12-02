@@ -9,6 +9,7 @@
 #include <fstream>
 #include <optional>
 
+#include "base/exec.h"
 #include "base/utf8.h"
 #include "gel/commands/busy_tracker.h"
 #include "gel/git_repo.h"
@@ -23,6 +24,7 @@
 #include "gel/ui/utils.h"
 #include "third_party/imgui/imgui/imgui.h"
 #include "third_party/imgui/imgui/imgui_internal.h"
+#include "third_party/kaliber/base/thread_pool.h"
 
 Toolbar::Toolbar(Delegate& delegate,
                  GitCmdRunner& runner,
@@ -95,6 +97,8 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
   bool git_busy = BusyTracker::Get().busy();
   // The spinner's room and the dot, always shown.
   float status_w = show_status ? frame_h + spacing + kDotSize : 0.0f;
+  // The hamburger button at the far right, after the branch name.
+  float menu_w = frame_h;
 
   // The branch name is truncated with ".." when it doesn't fit in the room
   // the widgets leave, keeping at least its first kMinHeadChars characters.
@@ -104,7 +108,8 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
   if (!display_head.empty()) {
     constexpr int kMinHeadChars = 5;
     constexpr const char kEllipsis[] = "..";
-    float avail_head = line_w - widgets_width_ - spacing - status_w - spacing;
+    float avail_head = line_w - widgets_width_ - spacing - status_w - spacing -
+                       menu_w - spacing;
     // Advance by full UTF-8 sequences so a multi-byte character is never
     // cut in half (which would render as a replacement glyph).
     size_t min_end = 0;
@@ -130,7 +135,7 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
   // at its right edge. It scrolls sideways, without a scrollbar, so that in
   // a window too narrow for them the horizontal mouse wheel (or Shift with
   // the vertical one) brings the cut-off end into view.
-  float widgets_w = line_w;
+  float widgets_w = line_w - menu_w - spacing;
   if (show_status)
     widgets_w -= status_w + spacing;
   widgets_w = std::max(1.0f, std::floor(widgets_w));
@@ -540,6 +545,9 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
     }
   }
 
+  ImGui::SameLine(0, spacing);
+  RenderRepoMenu(any_toolbar_hovered);
+
   if (!any_toolbar_hovered)
     tooltip_suppressed_ = false;
 
@@ -555,6 +563,160 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
     delegate_.OnLowerViewRequested(*view_requested);
   if (search.next || search.prev)
     delegate_.OnSearchRequested(search.next ? 1 : -1);
+}
+
+void Toolbar::RenderRepoMenu(bool& any_toolbar_hovered) {
+  float frame_h = ImGui::GetFrameHeight();
+  if (ImGui::Button("##repo_menu", ImVec2(frame_h, frame_h)))
+    ImGui::OpenPopup("##repo_menu_popup");
+  DrawHamburgerIcon();
+  ItemTooltip("Repository commands", any_toolbar_hovered, tooltip_suppressed_);
+
+  // Right-aligned under the button, which is at the right edge of the window.
+  ImGui::SetNextWindowPos(
+      ImVec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y),
+      ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+  if (!ImGui::BeginPopup("##repo_menu_popup"))
+    return;
+  if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("##repo_menu_esc"),
+                       ImGuiInputFlags_LockThisFrame);
+    ImGui::CloseCurrentPopup();
+  }
+
+  auto tooltip = [](const char* text) {
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal |
+                             ImGuiHoveredFlags_AllowWhenDisabled))
+      ImGui::SetTooltip("%s", text);
+  };
+
+  // Commands changing the working tree are disabled during a cherry-pick,
+  // rebase, etc., which they would get in the way of.
+  bool busy = runner_.IsBusy();
+  bool cmd_busy = runner_.IsCommandBusy();
+
+  // With HEAD detached there is no branch to pull into.
+  bool pull_open = ImGui::BeginMenu("Pull", !busy && !head_detached_);
+  if (head_detached_)
+    tooltip("HEAD is detached: check out a branch to pull into");
+  if (pull_open) {
+    struct PullMode {
+      const char* label;
+      std::vector<std::string> args;
+      const char* tooltip;
+    };
+    const PullMode kPullModes[] = {
+        {"Pull", {"pull"}, "git pull"},
+        {"Rebase", {"pull", "--rebase"}, "git pull --rebase"},
+        {"FF-only", {"pull", "--ff-only"}, "git pull --ff-only"},
+    };
+    for (const auto& mode : kPullModes) {
+      if (ImGui::MenuItem(mode.label)) {
+        // A pull stopped by conflicts leaves a merge or rebase in progress,
+        // for the console to continue or abort.
+        runner_.Run(mode.args, RefreshScope::kFull, [this](const std::string&) {
+          runner_.UpdateTaskState();
+          return false;
+        });
+      }
+      tooltip(mode.tooltip);
+    }
+    ImGui::EndMenu();
+  }
+
+  // With HEAD detached there is no branch to push.
+  bool push_open = ImGui::BeginMenu("Push", !cmd_busy && !head_detached_);
+  if (head_detached_)
+    tooltip("HEAD is detached: check out a branch to push");
+  if (push_open) {
+    const std::string& upstream = ref_decorations_.GetUpstream(head_label_);
+    if (!upstream.empty()) {
+      if (ImGui::MenuItem("Push"))
+        runner_.Run({"push"}, RefreshScope::kRefs);
+      std::string push_tooltip = "git push\nPushes to " + upstream;
+      tooltip(push_tooltip.c_str());
+      if (ImGui::MenuItem("Force with lease...")) {
+        delegate_.OnConfirmationRequested(
+            "Force Push?",
+            "Overwrite " + upstream + " with " + head_label_ +
+                "?\n\nCommits on " + upstream +
+                " that are not in it will be lost. The push is refused if " +
+                upstream + " has changed since it was last fetched, or if " +
+                head_label_ + " never included its last fetched commit.",
+            [this]() {
+              runner_.Run({"push", "--force-with-lease", "--force-if-includes"},
+                          RefreshScope::kRefs);
+            });
+      }
+      tooltip("git push --force-with-lease --force-if-includes");
+    } else {
+      // Without an upstream, a plain push fails. Push to a branch of the same
+      // name on the chosen remote, and make that the upstream.
+      if (remotes_.empty())
+        ImGui::TextDisabled("No remotes");
+      for (const auto& remote : remotes_) {
+        std::string label = "To " + remote;
+        if (ImGui::MenuItem(label.c_str()))
+          runner_.Run({"push", "--set-upstream", remote, "HEAD"},
+                      RefreshScope::kRefs);
+        std::string push_tooltip = "git push --set-upstream " + remote +
+                                   " HEAD\nPushes to " + remote + "/" +
+                                   head_label_ + " and tracks it";
+        tooltip(push_tooltip.c_str());
+      }
+    }
+    ImGui::EndMenu();
+  }
+
+  if (remotes_.size() > 1) {
+    if (ImGui::BeginMenu("Fetch", !cmd_busy)) {
+      if (ImGui::MenuItem("All remotes"))
+        runner_.Run({"fetch", "--all"}, RefreshScope::kRefs);
+      tooltip("git fetch --all");
+      ImGui::Separator();
+      for (const auto& remote : remotes_) {
+        if (ImGui::MenuItem(remote.c_str()))
+          runner_.Run({"fetch", remote}, RefreshScope::kRefs);
+        std::string cmd = "git fetch " + remote;
+        tooltip(cmd.c_str());
+      }
+      ImGui::EndMenu();
+    }
+  } else {
+    if (ImGui::MenuItem("Fetch", nullptr, false, !cmd_busy))
+      runner_.Run({"fetch"}, RefreshScope::kRefs);
+    tooltip("git fetch");
+  }
+
+  if (ImGui::MenuItem("Update submodules", nullptr, false, !busy))
+    runner_.Run({"submodule", "update", "--init", "--recursive"},
+                RefreshScope::kLocal);
+  tooltip("git submodule update --init --recursive");
+
+  ImGui::Separator();
+  if (ImGui::MenuItem("Purge...", nullptr, false, !busy)) {
+    delegate_.OnConfirmationRequested(
+        "Purge?",
+        "Discard all uncommitted changes and delete all untracked and ignored "
+        "files, in the repository and all its submodules?\n\nThis cannot be "
+        "undone.",
+        [this]() {
+          if (!runner_.Run({"reset", "--hard"}, RefreshScope::kLocal))
+            return;
+          runner_.RunNext({"clean", "-dffx"});
+          runner_.RunNext({"submodule", "foreach", "--recursive", "git",
+                           "reset", "--hard"});
+          runner_.RunNext(
+              {"submodule", "foreach", "--recursive", "git", "clean", "-dffx"});
+        });
+  }
+  tooltip(
+      "git reset --hard\n"
+      "git clean -dffx\n"
+      "git submodule foreach --recursive git reset --hard\n"
+      "git submodule foreach --recursive git clean -dffx");
+
+  ImGui::EndPopup();
 }
 
 void Toolbar::SetSearch(const std::string& term, CommitSearchMode mode) {
@@ -646,4 +808,43 @@ void Toolbar::UpdateHeadStatus() {
     }
   }
   std::sort(local_branches_.begin(), local_branches_.end());
+
+  // List the remotes, for the fetch menu. "git remote" also sees remotes
+  // from included config files, unlike reading the config here.
+  std::filesystem::path toplevel = git_repo_.toplevel();
+  std::weak_ptr<bool> alive = alive_;
+  base::ThreadPool::Get().PostTaskAndReplyWithResult<std::vector<std::string>>(
+      HERE,
+      [toplevel]() -> std::vector<std::string> {
+        std::vector<std::string> args = {"git"};
+        if (!toplevel.empty())
+          args.insert(args.end(), {"-C", toplevel.string()});
+        args.push_back("remote");
+        Exec exec;
+        if (!exec.Start(args))
+          return {};
+        while (exec.Poll()) {
+        }
+        if (exec.GetStatus() != Exec::Status::EXITED || exec.GetResult() != 0)
+          return {};
+        std::vector<std::string> remotes;
+        std::string& out = exec.GetOut();
+        size_t pos = 0;
+        while (pos < out.size()) {
+          size_t nl = out.find('\n', pos);
+          if (nl == std::string::npos)
+            nl = out.size();
+          std::string name = out.substr(pos, nl - pos);
+          while (!name.empty() && name.back() == '\r')
+            name.pop_back();
+          if (!name.empty())
+            remotes.push_back(std::move(name));
+          pos = nl + 1;
+        }
+        return remotes;
+      },
+      [this, alive](std::vector<std::string> remotes) {
+        if (!alive.expired())
+          remotes_ = std::move(remotes);
+      });
 }

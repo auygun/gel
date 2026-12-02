@@ -801,3 +801,21 @@ void DrawHelpIcon() {
   float dot_r = thickness * 0.85f;
   dl->AddCircleFilled(ImVec2(center.x, center.y + size * 0.27f), dot_r, color);
 }
+
+void DrawHamburgerIcon() {
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  ImVec2 btn_min = ImGui::GetItemRectMin();
+  ImVec2 btn_max = ImGui::GetItemRectMax();
+  float size = std::min(btn_max.x - btn_min.x, btn_max.y - btn_min.y);
+  float thickness = std::max(1.5f, size * 0.09f);
+  ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
+  float cx = (btn_min.x + btn_max.x) * 0.5f;
+  float cy = (btn_min.y + btn_max.y) * 0.5f;
+
+  // Three horizontal bars.
+  float half_w = size * 0.24f;
+  float step = size * 0.18f;
+  for (float y : {cy - step, cy, cy + step})
+    dl->AddLine(ImVec2(cx - half_w, y), ImVec2(cx + half_w, y), color,
+                thickness);
+}

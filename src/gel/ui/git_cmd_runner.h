@@ -5,6 +5,7 @@
 #ifndef GEL_UI_GIT_CMD_RUNNER_H
 #define GEL_UI_GIT_CMD_RUNNER_H
 
+#include <deque>
 #include <functional>
 #include <memory>
 #include <string>
@@ -90,9 +91,10 @@ class GitCmdRunner {
            RefreshScope scope = RefreshScope::kFull,
            FailureCallback on_failure = {});
 
-  // Queues a command to run after the current one finishes successfully.
-  // Ignored if no command is running. The result callback fires only after
-  // the last command in the chain.
+  // Queues a command to run after the current one, and any queued before it,
+  // finish successfully. Ignored if no command is running. The result
+  // callback fires only after the last command in the chain. A failure drops
+  // the rest of the chain.
   void RunNext(std::vector<std::string> args);
 
   // Launches a long-lived git process (diff tool, blame GUI, merge tool).
@@ -147,11 +149,14 @@ class GitCmdRunner {
   RefreshScope refresh_scope_ = RefreshScope::kFull;
   // |on_failure| of the running command, see Run().
   FailureCallback on_failure_;
-  std::vector<std::string> next_args_;
+  // Commands queued with RunNext(), in order.
+  std::deque<std::vector<std::string>> next_args_;
   // Number of output lines of the running command appended to task_output_.
   size_t output_lines_appended_ = 0;
 
   void PrependTopLevel(std::vector<std::string>& args);
+  // Prepends the top level and echoes the command to task_output_.
+  void PrepareArgs(std::vector<std::string>& args);
   void AppendOutput();
   void RunFollowUp(const char* flag);
   static GitTask ClassifyCommand(const std::string& cmd_name);

@@ -80,19 +80,22 @@ bool GitCmdRunner::Run(std::vector<std::string> args,
   }
 
   on_failure_ = std::move(on_failure);
-  PrependTopLevel(args);
+  PrepareArgs(args);
+  return cmd_.Run(std::move(args));
+}
 
+void GitCmdRunner::RunNext(std::vector<std::string> args) {
+  if (cmd_.running())
+    next_args_.push_back(std::move(args));
+}
+
+void GitCmdRunner::PrepareArgs(std::vector<std::string>& args) {
+  PrependTopLevel(args);
   // Add command to output for all commands
   task_output_ += '\n';
   task_output_ += "$ git";
   for (auto& arg : args)
     task_output_ += ' ' + arg;
-
-  return cmd_.Run(std::move(args));
-}
-
-void GitCmdRunner::RunNext(std::vector<std::string> args) {
-  next_args_ = std::move(args);
 }
 
 void GitCmdRunner::Spawn(std::vector<std::string> args, bool silent) {
@@ -185,9 +188,10 @@ void GitCmdRunner::Update() {
       }
 
       if (result.success && !next_args_.empty()) {
-        PrependTopLevel(next_args_);
-        cmd_.Run(std::move(next_args_));
-        next_args_.clear();
+        std::vector<std::string> args = std::move(next_args_.front());
+        next_args_.pop_front();
+        PrepareArgs(args);
+        cmd_.Run(std::move(args));
       } else {
         next_args_.clear();
         cmd_result_callback_(

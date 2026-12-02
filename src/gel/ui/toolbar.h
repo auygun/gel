@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -86,6 +87,10 @@ class Toolbar {
   void UpdateHeadStatus();
 
  private:
+  // The menu of repository-wide commands (pull, fetch, ...) behind the
+  // hamburger button at the right end of the toolbar.
+  void RenderRepoMenu(bool& any_toolbar_hovered);
+
   Delegate& delegate_;
   GitCmdRunner& runner_;
   GitRepo& git_repo_;
@@ -119,6 +124,10 @@ class Toolbar {
   std::vector<std::string> local_branches_;
   BranchMenuInputs branch_inputs_;
   std::filesystem::path common_git_dir_;
+  // Names of the remotes, as listed by "git remote", for the fetch menu.
+  std::vector<std::string> remotes_;
+  // Dropped by replies of background queries outliving this object.
+  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 
 #endif  // GEL_UI_TOOLBAR_H
