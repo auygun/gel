@@ -13,6 +13,7 @@
 #include "gel/ui/style.h"
 #include "gel/ui/utils.h"
 #include "third_party/imgui/imgui/imgui.h"
+#include "third_party/imgui/imgui/imgui_internal.h"
 #include "third_party/kaliber/base/log.h"
 
 namespace {
@@ -39,7 +40,13 @@ CommitTree::CommitTree(Delegate& delegate,
       git_ls_tree_(busy_callback),
       git_show_file_(busy_callback),
       image_view_(graphics_delegate, std::move(busy_callback)),
-      text_viewer_(*this, std::move(main_thread_busy)) {
+      text_viewer_(*this, main_thread_busy),
+      path_input_(
+          [this] { return static_cast<int>(git_ls_tree_.entries().size()); },
+          [this](int i) -> const std::string& {
+            return git_ls_tree_.entries()[i].path;
+          },
+          std::move(main_thread_busy)) {
   text_viewer_.set_search_history(&settings_.diff_search_history);
 }
 
@@ -407,29 +414,25 @@ void CommitTree::RenderHeader(float width) {
   // The file's path, in a bar like the diff's file headers, as wide as the
   // pane. A negative |width| fills the rest of the line. Shown without a file
   // selected too, empty, so the content doesn't move when one is.
-  ImVec2 pos = ImGui::GetCursorScreenPos();
-  float height = ImGui::GetFrameHeight();
-  if (width <= 0)
-    width = ImGui::GetContentRegionAvail().x;
-  // Clip the path to the bar.
-  ImGui::PushClipRect(pos, ImVec2(pos.x + width, pos.y + height), true);
-  ImGui::GetWindowDrawList()->AddRectFilled(
-      pos, ImVec2(pos.x + width, pos.y + height),
-      GetSyntaxPalette().file_header_bg, ImGui::GetStyle().FrameRounding);
-  ImGui::SetCursorScreenPos(
-      ImVec2(pos.x + ImGui::GetStyle().FramePadding.x,
-             pos.y + (height - ImGui::GetTextLineHeight()) / 2));
-  ImGui::PushStyleColor(ImGuiCol_Text, ResolveColor(ColorId::kDefaultBold));
-  if (selected_entry_ >= 0)
-    ImGui::TextUnformatted(selected_path_.c_str());
-  ImGui::PopStyleColor();
-  ImGui::PopClipRect();
-  // Submit the bar as an item rather than only moving the cursor below it.
-  // Without a file there is no path text, and a cursor move alone leaves the
-  // line state of the item before the pane in place: the text viewer's search
-  // bar would put its buttons on that line, next to the header.
-  ImGui::SetCursorScreenPos(pos);
-  ImGui::Dummy(ImVec2(width, height));
+  static const std::string kNoPath;
+  // Ctrl+P focuses it, as a click does.
+  if (!ImGui::GetTopMostPopupModal() && ImGui::GetIO().KeyCtrl &&
+      !ImGui::GetIO().KeyShift && !ImGui::GetIO().KeyAlt &&
+      ImGui::IsKeyPressed(ImGuiKey_P, false))
+    path_input_.Focus();
+  path_input_.Render(width, selected_entry_ >= 0 ? selected_path_ : kNoPath,
+                     "Go to file (Ctrl+P)", tree_generation_);
+}
+
+void CommitTree::GoToEntry(int index) {
+  pending_file_.clear();
+  pending_line_ = 0;
+  find_selected_ = false;
+  if (index != selected_entry_)
+    SelectEntry(index);
+  // Shown on its own row rather than as a collapsed directory.
+  tree_.RevealPath(git_ls_tree_.entries()[index].path);
+  scroll_tree_to_selected_ = true;
 }
 
 void CommitTree::RenderMainPane(float width) {
@@ -485,6 +488,11 @@ void CommitTree::RenderOverlay() {
 
 void CommitTree::FinishFrame() {
   RenderOverlay();
+  // Over the content and the overlay.
+  path_input_.RenderSuggestions();
+  int picked = path_input_.ConsumePicked();
+  if (picked >= 0 && picked < static_cast<int>(git_ls_tree_.entries().size()))
+    GoToEntry(picked);
 }
 
 // --- TextViewer::Delegate implementation ---

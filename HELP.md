@@ -118,6 +118,7 @@ window menu. Drag the window's shadow to resize it.
 - **Ctrl+L** -- Clear path filter
 - **Ctrl+F** -- Open/focus the search bar of the diff, or of the file in the
   file tree view
+- **Ctrl+P** -- Focus the path bar of the file tree view, to go to a file
 - **F3 / Shift+F3** -- Jump to the next / previous match of the diff, file or
   console search
 - **Ctrl+F3 / Ctrl+Shift+F3** -- Search for the selected text and jump to its
@@ -701,6 +702,12 @@ changes checked in to index** the files of the index as they are staged.
   are shown as pictures, scaled down to fit the pane, over a checkerboard where
   they are transparent. Other binary files and submodules are noted instead.
   Ctrl+F searches the content.
+- The bar above the content shows the selected file's path. Click it, or
+  press **Ctrl+P**, and type to go to another file: a list below it suggests the files of the tree whose
+  paths have every word typed, separated by spaces, best matches first.
+  **Up** / **Down** move through the list, **Tab** fills in the highlighted
+  path, and **Enter** or a click shows the file. **Escape** puts the path
+  back.
 - The selected file stays selected when another commit is selected, so
   stepping through the history follows it, for as long as the commits have it.
 - Right-click a line for **Show origin of this line**, which selects the

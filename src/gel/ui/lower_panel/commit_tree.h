@@ -15,6 +15,7 @@
 #include "gel/commands/git_show_file.h"
 #include "gel/ui/lower_panel/lower_panel.h"
 #include "gel/ui/modules/image_view.h"
+#include "gel/ui/modules/path_input.h"
 #include "gel/ui/modules/path_tree.h"
 #include "gel/ui/modules/text_viewer.h"
 #include "gel/ui/overlay_toolbar.h"
@@ -129,8 +130,11 @@ class CommitTree : public LowerPanel::View, public TextViewer::Delegate {
   std::span<const std::string> ShownLines() const;
   void RenderTree();
   // Renders the selected file's path above its content, |width| wide, or an
-  // empty bar without a file selected.
+  // empty bar without a file selected, in a field that goes to another file
+  // of the tree typed in it.
   void RenderHeader(float width);
+  // Selects the file the user picked in the header, entry |index|.
+  void GoToEntry(int index);
   void RenderOverlay();
   // Width of the line number column, for the selected file's line count.
   float LineNumberWidth() const;
@@ -167,6 +171,9 @@ class CommitTree : public LowerPanel::View, public TextViewer::Delegate {
   int pending_line_ = 0;
 
   TextViewer text_viewer_;
+  // The header: the selected file's path, editable with suggestions from the
+  // tree's files.
+  PathInput path_input_;
   // The selected file's language.
   Language lang_ = Language::kNone;
   // Whether the content is read from the working tree rather than git.
