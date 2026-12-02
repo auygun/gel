@@ -202,6 +202,11 @@ void TextViewer::Update(float width,
                         base::MatchOptions* match_options) {
   user_moved_view_ = false;
 
+  // Scopes the IDs to this viewer: viewers rendered in the same parent window,
+  // as the diff's and the tree's in the lower panel, would otherwise share
+  // their child window, and with it the scroll position.
+  ImGui::PushID(this);
+
   // Ctrl+F opens/focuses the search bar.
   ImGuiWindow* modal = ImGui::GetTopMostPopupModal();
   bool blocked_by_modal = modal && !ImGui::IsWindowWithinBeginStackOf(
@@ -849,6 +854,7 @@ void TextViewer::Update(float width,
   ImGui::EndChild();
 
   ImGui::EndGroup();
+  ImGui::PopID();
 }
 
 void TextViewer::HandleKeyboardShortcuts(std::span<const std::string> content,
