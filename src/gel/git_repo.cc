@@ -12,9 +12,10 @@
 
 namespace {
 
-std::filesystem::path RunRevParse(const char* arg) {
+std::filesystem::path RunRevParse(const char* arg,
+                                  const std::filesystem::path& dir = {}) {
   Exec proc;
-  if (!proc.Start({"git", "rev-parse", arg}))
+  if (!proc.Start({"git", "rev-parse", arg}, false, dir.string()))
     return {};
   while (proc.Poll()) {
   }
@@ -26,12 +27,27 @@ std::filesystem::path RunRevParse(const char* arg) {
   return out;
 }
 
+std::vector<std::filesystem::path> FindSuperprojects() {
+  // Bounded, in case a broken setup makes a repository its own superproject.
+  constexpr int kMaxDepth = 16;
+  std::vector<std::filesystem::path> result;
+  std::filesystem::path dir;
+  for (int i = 0; i < kMaxDepth; ++i) {
+    dir = RunRevParse("--show-superproject-working-tree", dir);
+    if (dir.empty())
+      break;
+    result.push_back(dir);
+  }
+  return result;
+}
+
 }  // namespace
 
 void GitRepo::Init(std::function<void(bool)> callback) {
   toplevel_.clear();
   git_dir_.clear();
-  pending_ = 2;
+  superprojects_.clear();
+  pending_ = 3;
   auto& pool = base::ThreadPool::Get();
   pool.PostTaskAndReplyWithResult<std::filesystem::path>(
       HERE, []() { return RunRevParse("--show-toplevel"); },
@@ -45,6 +61,14 @@ void GitRepo::Init(std::function<void(bool)> callback) {
       HERE, []() { return RunRevParse("--git-dir"); },
       [this, cb = callback](std::filesystem::path result) {
         git_dir_ = std::move(result);
+        --pending_;
+        if (pending_ == 0 && cb)
+          cb(!toplevel_.empty());
+      });
+  pool.PostTaskAndReplyWithResult<std::vector<std::filesystem::path>>(
+      HERE, []() { return FindSuperprojects(); },
+      [this, cb = callback](std::vector<std::filesystem::path> result) {
+        superprojects_ = std::move(result);
         --pending_;
         if (pending_ == 0 && cb)
           cb(!toplevel_.empty());

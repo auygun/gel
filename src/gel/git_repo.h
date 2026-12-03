@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <vector>
 
 class GitRepo {
  public:
@@ -15,10 +16,16 @@ class GitRepo {
 
   const std::filesystem::path& toplevel() const { return toplevel_; }
   const std::filesystem::path& git_dir() const { return git_dir_; }
+  // The top levels of the repositories the repository is a submodule of,
+  // innermost first. Empty when it isn't a submodule.
+  const std::vector<std::filesystem::path>& superprojects() const {
+    return superprojects_;
+  }
 
  private:
   std::filesystem::path toplevel_;
   std::filesystem::path git_dir_;
+  std::vector<std::filesystem::path> superprojects_;
   int pending_ = 0;
 };
 

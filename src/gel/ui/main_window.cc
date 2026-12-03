@@ -349,17 +349,27 @@ void MainWindow::SetRevisionRange(const std::vector<std::string>& extra_args) {
 }
 
 void MainWindow::UpdateWindowTitle() {
-  // The current directory, with its parents up to the top level of the
-  // repository. Only the directory's name until the top level is known.
-  std::filesystem::path cwd = std::filesystem::current_path();
-  std::filesystem::path dir = cwd.filename();
-  auto& toplevel = git_repo_.toplevel();
-  if (!toplevel.empty() && toplevel.has_parent_path()) {
-    std::filesystem::path rel = cwd.lexically_relative(toplevel.parent_path());
-    if (!rel.empty() && *rel.begin() != "..")
-      dir = rel;
+  auto name = [](const std::filesystem::path& dir) {
+    return dir.has_filename() ? dir.filename().string() : dir.string();
+  };
+  // The name of the repository's top level, or of the current directory until
+  // the top level is known. A submodule is followed by the names of the
+  // repositories it is in, outermost first, to tell it from the same
+  // submodule in other repositories, e.g. "dlg (gel/freetype)".
+  std::filesystem::path dir = git_repo_.toplevel();
+  if (dir.empty())
+    dir = std::filesystem::current_path();
+  window_title_ = name(dir);
+  auto& superprojects = git_repo_.superprojects();
+  if (!superprojects.empty()) {
+    window_title_ += " (";
+    for (auto it = superprojects.rbegin(); it != superprojects.rend(); ++it) {
+      if (it != superprojects.rbegin())
+        window_title_ += '/';
+      window_title_ += name(*it);
+    }
+    window_title_ += ')';
   }
-  window_title_ = dir.string();
   if (!revision_range_.empty())
     window_title_ += ": " + revision_range_;
   window_title_ += " - gel";
