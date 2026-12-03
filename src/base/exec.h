@@ -28,7 +28,12 @@ class Exec {
   Exec& operator=(Exec&& other) noexcept = default;
 #endif
 
-  bool Start(const std::vector<std::string>& args, bool with_stdin = false);
+  // Starts |args|, the program and its arguments. The program is searched in
+  // PATH unless it has a directory. It runs in |working_dir|, or in the
+  // current directory when empty.
+  bool Start(const std::vector<std::string>& args,
+             bool with_stdin = false,
+             const std::string& working_dir = {});
 
   bool Poll();
 

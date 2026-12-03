@@ -54,6 +54,9 @@ class CommitDiff : public LowerPanel::View,
     // See FileList::Delegate::OnSearchTouchingPaths().
     virtual void OnSearchTouchingPaths(
         const std::vector<std::string>& paths) = 0;
+    // See FileList::Delegate.
+    virtual bool IsSubmoduleCheckedOut(const std::string& path) const = 0;
+    virtual void OnOpenSubmoduleRequested(const std::string& path) = 0;
   };
 
   CommitDiff(Delegate& delegate,
@@ -113,6 +116,8 @@ class CommitDiff : public LowerPanel::View,
                        const std::string& path,
                        bool new_from_worktree) final;
   void OnSearchTouchingPaths(const std::vector<std::string>& paths) final;
+  bool IsSubmoduleCheckedOut(const std::string& path) const final;
+  void OnOpenSubmoduleRequested(const std::string& path) final;
 
   // DiffContent::Delegate implementation
   void SetPrimarySelection(const std::string& text) final;

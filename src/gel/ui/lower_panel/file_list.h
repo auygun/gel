@@ -39,6 +39,12 @@ class FileList {
     // the repository's top level.
     virtual void OnSearchTouchingPaths(
         const std::vector<std::string>& paths) = 0;
+    // Whether the submodule at |path|, relative to the top level, is checked
+    // out, with a repository of its own to open.
+    virtual bool IsSubmoduleCheckedOut(const std::string& path) const = 0;
+    // Opens the submodule at |path|, relative to the top level, in a new
+    // window.
+    virtual void OnOpenSubmoduleRequested(const std::string& path) = 0;
   };
 
   using ConfirmCallback = std::function<void(const std::string& title,

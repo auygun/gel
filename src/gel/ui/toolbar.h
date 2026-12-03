@@ -44,6 +44,9 @@ class Toolbar {
     virtual void OnLowerViewRequested(LowerView view) = 0;
     virtual LowerView GetLowerView() const = 0;
     virtual void OnBranchSwitchRequested(const std::string& branch) = 0;
+    // See FileList::Delegate.
+    virtual bool IsSubmoduleCheckedOut(const std::string& path) const = 0;
+    virtual void OnOpenSubmoduleRequested(const std::string& path) = 0;
     virtual void OnConsoleWindowRequested() = 0;
     // Asks the user to confirm |message| before running |on_confirm|.
     virtual void OnConfirmationRequested(std::string_view title,
@@ -90,6 +93,9 @@ class Toolbar {
   // The menu of repository-wide commands (pull, fetch, ...) behind the
   // hamburger button at the right end of the toolbar.
   void RenderRepoMenu(bool& any_toolbar_hovered);
+  // The repository menu's submenu of submodules, each opening it in a new
+  // window. |tooltip| shows a tooltip for the last item.
+  void RenderSubmodulesMenu(const std::function<void(const char*)>& tooltip);
 
   Delegate& delegate_;
   GitCmdRunner& runner_;
@@ -126,6 +132,9 @@ class Toolbar {
   std::filesystem::path common_git_dir_;
   // Names of the remotes, as listed by "git remote", for the fetch menu.
   std::vector<std::string> remotes_;
+  // Paths of the submodules relative to the top level, as listed in
+  // .gitmodules, sorted.
+  std::vector<std::string> submodules_;
   // Dropped by replies of background queries outliving this object.
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };

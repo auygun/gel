@@ -380,6 +380,16 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
       ImGui::SetClipboardText(entry.path.c_str());
     }
   }
+  if (entry.status == FileStatus::kSubmodule) {
+    bool checked_out = delegate_.IsSubmoduleCheckedOut(entry.path);
+    if (ImGui::MenuItem("Open in new window", nullptr, false,
+                        checked_out && !multi_selected))
+      delegate_.OnOpenSubmoduleRequested(entry.path);
+    if (!checked_out &&
+        ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal |
+                             ImGuiHoveredFlags_AllowWhenDisabled))
+      ImGui::SetTooltip("The submodule is not checked out");
+  }
   if (is_multi) {
     ImGui::Separator();
     if (ImGui::MenuItem("Select All")) {

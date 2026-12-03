@@ -183,7 +183,16 @@ void MainWindow::OnGainedFocus() {
 }
 
 void MainWindow::Initialize(const CommandLine& command_line) {
+  // Absolute, to start new windows in other directories (submodules, or after
+  // switching repository) when started with a relative path. Left alone when
+  // found in PATH.
   program_path_ = command_line.program();
+  if (std::filesystem::path(program_path_).has_parent_path()) {
+    std::error_code ec;
+    auto abs = std::filesystem::absolute(program_path_, ec);
+    if (!ec)
+      program_path_ = abs.string();
+  }
   SetPendingStyle(settings_.style, settings_.layout, settings_.font_scale);
 
   // Skip gel-specific switches and any git log switches that would change the
@@ -697,6 +706,21 @@ void MainWindow::OnRunGitGuiBlame(const std::string& file, int line_number) {
     args.push_back(blame_lookup_.GetRevision(0));
   args.push_back(file);
   runner_.Spawn(std::move(args));
+}
+
+bool MainWindow::IsSubmoduleCheckedOut(const std::string& path) const {
+  // A submodule not checked out has an empty directory, or none, in which git
+  // would find this repository instead.
+  std::error_code ec;
+  return std::filesystem::exists(
+      WorkTreePath(git_repo_.toplevel(), path) / ".git", ec);
+}
+
+void MainWindow::OnOpenSubmoduleRequested(const std::string& path) {
+  Exec proc;
+  proc.Start({program_path_}, false,
+             WorkTreePath(git_repo_.toplevel(), path).string());
+  proc.Detach();
 }
 
 // -- Toolbar::Delegate --------------------------------------------------------

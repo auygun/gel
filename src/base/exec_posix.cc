@@ -14,7 +14,9 @@
 
 #include "third_party/kaliber/base/log.h"
 
-bool Exec::Start(const std::vector<std::string>& args, bool with_stdin) {
+bool Exec::Start(const std::vector<std::string>& args,
+                 bool with_stdin,
+                 const std::string& working_dir) {
   DCHECK(status_ == Status::UNINITIALIZED);
 
   if (with_stdin && !in_pipe_.Create()) {
@@ -53,6 +55,9 @@ bool Exec::Start(const std::vector<std::string>& args, bool with_stdin) {
       _exit(-1);
     out_pipe_.CloseAll();
     err_pipe_.CloseAll();
+
+    if (!working_dir.empty() && chdir(working_dir.c_str()) != 0)
+      _exit(-1);
 
     std::vector<const char*> pargs;
     pargs.reserve(args.size());

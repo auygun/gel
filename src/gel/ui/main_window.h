@@ -221,6 +221,9 @@ class MainWindow final : public CommitHistory::Delegate,
                         const std::string& blob,
                         int line_number) final;
   void OnRunGitGuiBlame(const std::string& file, int line_number) final;
+  // Also implement CommitDiff::Delegate and Toolbar::Delegate.
+  bool IsSubmoduleCheckedOut(const std::string& path) const final;
+  void OnOpenSubmoduleRequested(const std::string& path) final;
 
   // Toolbar::Delegate implementation
   void SelectCommitByHash(std::string_view query) final;

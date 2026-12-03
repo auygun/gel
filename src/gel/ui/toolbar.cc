@@ -26,6 +26,28 @@
 #include "third_party/imgui/imgui/imgui_internal.h"
 #include "third_party/kaliber/base/thread_pool.h"
 
+namespace {
+
+// Runs git with |args| in |toplevel| (the current directory when empty), and
+// returns its output, or nothing if it fails. Blocks: for background threads.
+std::optional<std::string> RunGit(const std::filesystem::path& toplevel,
+                                  const std::vector<std::string>& args) {
+  std::vector<std::string> cmd = {"git"};
+  if (!toplevel.empty())
+    cmd.insert(cmd.end(), {"-C", toplevel.string()});
+  cmd.insert(cmd.end(), args.begin(), args.end());
+  Exec exec;
+  if (!exec.Start(cmd))
+    return std::nullopt;
+  while (exec.Poll()) {
+  }
+  if (exec.GetStatus() != Exec::Status::EXITED || exec.GetResult() != 0)
+    return std::nullopt;
+  return std::move(exec.GetOut());
+}
+
+}  // namespace
+
 Toolbar::Toolbar(Delegate& delegate,
                  GitCmdRunner& runner,
                  GitRepo& git_repo,
@@ -716,7 +738,27 @@ void Toolbar::RenderRepoMenu(bool& any_toolbar_hovered) {
       "git submodule foreach --recursive git reset --hard\n"
       "git submodule foreach --recursive git clean -dffx");
 
+  if (!submodules_.empty()) {
+    ImGui::Separator();
+    if (ImGui::BeginMenu("Submodules")) {
+      RenderSubmodulesMenu(tooltip);
+      ImGui::EndMenu();
+    }
+  }
+
   ImGui::EndPopup();
+}
+
+void Toolbar::RenderSubmodulesMenu(
+    const std::function<void(const char*)>& tooltip) {
+  for (const auto& path : submodules_) {
+    // Checked here, rather than when listed, to follow "Update submodules".
+    bool checked_out = delegate_.IsSubmoduleCheckedOut(path);
+    if (ImGui::MenuItem(path.c_str(), nullptr, false, checked_out))
+      delegate_.OnOpenSubmoduleRequested(path);
+    tooltip(checked_out ? "Open in new window"
+                        : "Not checked out: use Update submodules");
+  }
 }
 
 void Toolbar::SetSearch(const std::string& term, CommitSearchMode mode) {
@@ -809,32 +851,24 @@ void Toolbar::UpdateHeadStatus() {
   }
   std::sort(local_branches_.begin(), local_branches_.end());
 
-  // List the remotes, for the fetch menu. "git remote" also sees remotes
-  // from included config files, unlike reading the config here.
+  // List the remotes, for the fetch menu, and the submodules. "git remote"
+  // also sees remotes from included config files, unlike reading the config
+  // here.
   std::filesystem::path toplevel = git_repo_.toplevel();
   std::weak_ptr<bool> alive = alive_;
   base::ThreadPool::Get().PostTaskAndReplyWithResult<std::vector<std::string>>(
       HERE,
       [toplevel]() -> std::vector<std::string> {
-        std::vector<std::string> args = {"git"};
-        if (!toplevel.empty())
-          args.insert(args.end(), {"-C", toplevel.string()});
-        args.push_back("remote");
-        Exec exec;
-        if (!exec.Start(args))
-          return {};
-        while (exec.Poll()) {
-        }
-        if (exec.GetStatus() != Exec::Status::EXITED || exec.GetResult() != 0)
-          return {};
         std::vector<std::string> remotes;
-        std::string& out = exec.GetOut();
+        std::optional<std::string> out = RunGit(toplevel, {"remote"});
+        if (!out)
+          return {};
         size_t pos = 0;
-        while (pos < out.size()) {
-          size_t nl = out.find('\n', pos);
+        while (pos < out->size()) {
+          size_t nl = out->find('\n', pos);
           if (nl == std::string::npos)
-            nl = out.size();
-          std::string name = out.substr(pos, nl - pos);
+            nl = out->size();
+          std::string name = out->substr(pos, nl - pos);
           while (!name.empty() && name.back() == '\r')
             name.pop_back();
           if (!name.empty())
@@ -846,5 +880,34 @@ void Toolbar::UpdateHeadStatus() {
       [this, alive](std::vector<std::string> remotes) {
         if (!alive.expired())
           remotes_ = std::move(remotes);
+      });
+  base::ThreadPool::Get().PostTaskAndReplyWithResult<std::vector<std::string>>(
+      HERE,
+      [toplevel]() -> std::vector<std::string> {
+        // With -z, each entry is the key, a newline, then the value (the
+        // path, which may contain spaces) and a NUL. There's no .gitmodules,
+        // and the command fails, in a repository without submodules.
+        std::optional<std::string> out =
+            RunGit(toplevel, {"config", "-z", "-f", ".gitmodules",
+                              "--get-regexp", "^submodule\\..*\\.path$"});
+        if (!out)
+          return {};
+        std::vector<std::string> paths;
+        size_t pos = 0;
+        while (pos < out->size()) {
+          size_t end = out->find('\0', pos);
+          if (end == std::string::npos)
+            end = out->size();
+          size_t nl = out->find('\n', pos);
+          if (nl < end && nl + 1 < end)
+            paths.push_back(out->substr(nl + 1, end - nl - 1));
+          pos = end + 1;
+        }
+        std::sort(paths.begin(), paths.end());
+        return paths;
+      },
+      [this, alive](std::vector<std::string> paths) {
+        if (!alive.expired())
+          submodules_ = std::move(paths);
       });
 }

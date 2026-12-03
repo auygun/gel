@@ -62,7 +62,9 @@ Exec& Exec::operator=(Exec&& other) noexcept {
   return *this;
 }
 
-bool Exec::Start(const std::vector<std::string>& args, bool with_stdin) {
+bool Exec::Start(const std::vector<std::string>& args,
+                 bool with_stdin,
+                 const std::string& working_dir) {
   DCHECK(status_ == Status::UNINITIALIZED);
 
   if (with_stdin && !in_pipe_.Create()) {
@@ -120,7 +122,9 @@ bool Exec::Start(const std::vector<std::string>& args, bool with_stdin) {
 
   PROCESS_INFORMATION pi = {};
   if (!CreateProcessA(nullptr, cmd_line.data(), nullptr, nullptr, TRUE,
-                      CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+                      CREATE_NO_WINDOW, nullptr,
+                      working_dir.empty() ? nullptr : working_dir.c_str(), &si,
+                      &pi)) {
     DLOG(0) << "CreateProcess failed: " << GetLastError();
     status_ = Status::SYSTEM_ERROR;
     return false;

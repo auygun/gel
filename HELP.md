@@ -201,6 +201,10 @@ The toolbar spans the top of the window and contains the following controls
     deletes all untracked and ignored files in the repository and its
     submodules (`git reset --hard`, `git clean -dffx`, and the same in every
     submodule through `git submodule foreach --recursive`)
+  - **Submodules** -- Submenu of the submodules listed in `.gitmodules`.
+    Click one to open it in a new Gel window. Shown only in a repository with
+    submodules. A submodule not checked out yet is disabled until Update
+    submodules checks it out
 
 ### Commit Hash Field
 
@@ -540,6 +544,9 @@ Right-click a file entry to access:
   selected, searches for commits touching any of them.
 - **Copy path** -- Copies the file's relative path to the clipboard. When
   multiple files are selected, copies all paths joined by spaces.
+- **Open in new window** -- For a submodule, opens its repository in a new
+  Gel window. Disabled while the submodule is not checked out (see
+  [Update submodules](#toolbar)) and for multi-file selections.
 
 Additional items appear for unstaged and staged changes:
 
@@ -715,7 +722,8 @@ changes checked in to index** the files of the index as they are staged.
 
 - The side pane lists the files in a directory tree, collapsed at first. Click
   a directory to expand or collapse it, and a file to show its content.
-  Right-click a file to copy its path.
+  Right-click a file to copy its path, or a submodule, shown in magenta, to
+  also open it in a new Gel window once it is checked out.
 - The main pane shows the selected file's content, with line numbers and
   syntax highlighting as in the diff. Images (PNG, JPEG, GIF, BMP, TGA, PSD)
   are shown as pictures, scaled down to fit the pane, over a checkerboard where

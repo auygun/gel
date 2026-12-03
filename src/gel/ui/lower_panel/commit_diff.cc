@@ -55,6 +55,14 @@ void CommitDiff::OnSearchTouchingPaths(const std::vector<std::string>& paths) {
   delegate_.OnSearchTouchingPaths(paths);
 }
 
+bool CommitDiff::IsSubmoduleCheckedOut(const std::string& path) const {
+  return delegate_.IsSubmoduleCheckedOut(path);
+}
+
+void CommitDiff::OnOpenSubmoduleRequested(const std::string& path) {
+  delegate_.OnOpenSubmoduleRequested(path);
+}
+
 void CommitDiff::SetPrimarySelection(const std::string& text) {
   delegate_.SetPrimarySelection(text);
 }

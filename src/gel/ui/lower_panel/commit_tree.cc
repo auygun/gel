@@ -362,6 +362,16 @@ void CommitTree::RenderTree() {
         if (ImGui::BeginPopupContextItem()) {
           if (ImGui::MenuItem("Copy path"))
             ImGui::SetClipboardText(entry.path.c_str());
+          if (entry.submodule) {
+            bool checked_out = delegate_.IsSubmoduleCheckedOut(entry.path);
+            if (ImGui::MenuItem("Open in new window", nullptr, false,
+                                checked_out))
+              delegate_.OnOpenSubmoduleRequested(entry.path);
+            if (!checked_out &&
+                ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal |
+                                     ImGuiHoveredFlags_AllowWhenDisabled))
+              ImGui::SetTooltip("The submodule is not checked out");
+          }
           ImGui::EndPopup();
         }
         float available = ImGui::GetContentRegionAvail().x;
