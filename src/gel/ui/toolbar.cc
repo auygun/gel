@@ -713,6 +713,26 @@ void Toolbar::RenderRepoMenu(bool& any_toolbar_hovered) {
                 RefreshScope::kLocal);
   tooltip("git submodule update --init --recursive");
 
+  if (ImGui::BeginMenu("Stash", !busy)) {
+    // Both change the working tree and refs/stash, so refresh fully.
+    if (ImGui::MenuItem("Stash changes"))
+      runner_.Run({"stash", "push", "-u"});
+    tooltip("git stash push -u");
+    bool has_stash = ref_decorations_.has_stash();
+    if (ImGui::MenuItem("Pop", nullptr, false, has_stash))
+      runner_.Run({"stash", "pop"});
+    tooltip(has_stash ? "git stash pop" : "No stash to pop");
+    ImGui::Separator();
+    if (ImGui::MenuItem("Clear...", nullptr, false, has_stash)) {
+      delegate_.OnConfirmationRequested(
+          "Clear Stash?",
+          "Delete all stashed changes?\n\nThis cannot be undone.",
+          [this]() { runner_.Run({"stash", "clear"}, RefreshScope::kRefs); });
+    }
+    tooltip(has_stash ? "git stash clear" : "No stash to clear");
+    ImGui::EndMenu();
+  }
+
   ImGui::Separator();
   if (ImGui::MenuItem("Purge...", nullptr, false, !busy)) {
     delegate_.OnConfirmationRequested(

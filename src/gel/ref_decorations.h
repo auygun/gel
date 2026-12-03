@@ -59,6 +59,9 @@ class RefDecorations {
   // "origin/main". Empty if it has none or it doesn't exist.
   const std::string& GetUpstream(const std::string& branch) const;
 
+  // True when there is a stash, i.e. "refs/stash" exists.
+  bool has_stash() const { return refs_.contains({Ref::Kind::kStash, {}}); }
+
   // Objects whose labels changed since the last call, moved into |objects|.
   // Mostly commits; an annotated tag not resolved yet is keyed by its tag
   // object. Lets a consumer that caches something derived from the labels

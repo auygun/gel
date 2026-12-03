@@ -196,6 +196,11 @@ The toolbar spans the top of the window and contains the following controls
   - **Fetch** -- `git fetch`. With more than one remote, a submenu fetches
     all remotes or a single one
   - **Update submodules** -- `git submodule update --init --recursive`
+  - **Stash** -- Submenu: **Stash changes** stashes all uncommitted changes,
+    including untracked files (`git stash push -u`); **Pop** applies the most
+    recent stash and drops it (`git stash pop`); **Clear...** deletes all
+    stashes after confirmation (`git stash clear`). Pop and Clear are disabled
+    when there is no stash
   - **Purge...** -- After confirmation, discards all uncommitted changes and
     deletes all untracked and ignored files in the repository and its
     submodules (`git reset --hard`, `git clean -dffx`, and the same in every
