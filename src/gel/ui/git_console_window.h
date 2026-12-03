@@ -5,6 +5,7 @@
 #ifndef GEL_UI_GIT_CONSOLE_WINDOW_H
 #define GEL_UI_GIT_CONSOLE_WINDOW_H
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -16,7 +17,14 @@
 // (cherry-pick, revert, rebase) and provides Continue/Abort controls.
 class GitConsoleWindow : public TextViewer::Delegate {
  public:
-  GitConsoleWindow(GitCmdRunner& runner, PersistentSettings& settings);
+  // Asks the user to confirm an action, calling |on_confirm| if they do.
+  using ConfirmCallback = std::function<void(const std::string& title,
+                                             const std::string& message,
+                                             std::function<void()> on_confirm)>;
+
+  GitConsoleWindow(GitCmdRunner& runner,
+                   PersistentSettings& settings,
+                   ConfirmCallback confirm);
 
   void Open();
   void Toggle();
@@ -33,9 +41,12 @@ class GitConsoleWindow : public TextViewer::Delegate {
   void AppendLine(std::string text, LineType type);
   void RebuildLines();
   void Clear();
+  // Asks for confirmation, then kills the running command.
+  void ConfirmKill();
 
   GitCmdRunner& runner_;
   PersistentSettings& settings_;
+  ConfirmCallback confirm_;
 
   TextViewer text_viewer_;
 

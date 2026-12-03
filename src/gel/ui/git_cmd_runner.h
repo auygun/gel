@@ -97,6 +97,23 @@ class GitCmdRunner {
   // the rest of the chain.
   void RunNext(std::vector<std::string> args);
 
+  // Kills the command running in the serialized slot and drops the commands
+  // queued after it with RunNext(), if it's still the chain of commands
+  // |chain_id| identifies (see chain_id()). The result callback fires once
+  // the process has exited, refreshing as after success, since the command
+  // may have done part of its work.
+  void Kill(int chain_id);
+
+  // Identifies the command started by the last Run() together with the
+  // commands queued after it with RunNext().
+  int chain_id() const { return chain_id_; }
+
+  // True from Kill() until the killed command has finished.
+  bool kill_pending() const { return kill_pending_; }
+
+  // Number of commands queued with RunNext() that haven't started yet.
+  size_t queued_count() const { return next_args_.size(); }
+
   // Launches a long-lived git process (diff tool, blame GUI, merge tool).
   // Auto-detaches after 3 seconds. Multiple can run concurrently.
   // When |silent| is true, errors are not reported via the error callback.
@@ -110,6 +127,9 @@ class GitCmdRunner {
 
   // True if the serialized command slot is currently running.
   bool IsCommandBusy() const { return cmd_.running(); }
+
+  // Subcommand name of the command in the serialized slot, e.g. "rebase".
+  const std::string& command_name() const { return cmd_.cmd_name(); }
 
   // In-progress task queries.
   GitTask task() const { return task_; }
@@ -146,6 +166,8 @@ class GitCmdRunner {
   TaskState task_state_ = TaskState::kIdle;
   std::string task_output_;
   bool show_console_ = false;
+  bool kill_pending_ = false;
+  int chain_id_ = 0;
   RefreshScope refresh_scope_ = RefreshScope::kFull;
   // |on_failure| of the running command, see Run().
   FailureCallback on_failure_;

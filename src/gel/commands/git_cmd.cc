@@ -23,7 +23,9 @@ bool GitCmd::Run(std::vector<std::string> args) {
   is_abort_ = args.size() > offset + 1 && args[offset + 1] == "--abort";
   is_quit_ = args.size() > offset + 1 && args[offset + 1] == "--quit";
   run_timer_ = {};
-  if (!RunWithArgs(std::move(args)))
+  // Set before the worker can see the new process.
+  requested_run_id_.store(++last_run_id_, std::memory_order_relaxed);
+  if (!RunWithArgs(std::move(args), {}, last_run_id_))
     return false;
   running_ = true;
   awaiting_clear_ = true;
@@ -36,11 +38,16 @@ bool GitCmd::Update() {
     awaiting_clear_ = false;
   if (!running_ || awaiting_clear_ || buffers_.data<Result>().empty())
     return false;
+  // A killed process may take a moment to exit (and release index.lock).
+  // The worker stays busy until it has.
+  if (GetResult().killed && busy())
+    return false;
   running_ = false;
   return true;
 }
 
 void GitCmd::OnStarted() {
+  started_run_id_ = run_id();
   buffers_.Reset();
 }
 
@@ -58,4 +65,12 @@ void GitCmd::OnProgress(std::string line) {
 
 void GitCmd::OnFinished(Exec::Status status, int exit_code) {
   buffers_.Push<Result>({status == Exec::Status::EXITED && exit_code == 0});
+}
+
+void GitCmd::OnKilled() {
+  // If the process was killed before the worker started it, OnStarted()
+  // wasn't called, and Update() waits for its reset.
+  if (started_run_id_ != requested_run_id_.load(std::memory_order_relaxed))
+    buffers_.Reset();
+  buffers_.Push<Result>({false, true});
 }

@@ -106,7 +106,14 @@ MainWindow::MainWindow(GraphicsDelegate& graphics_delegate,
       title_bar_(*this),
       settings_modal_(graphics_delegate_),
       help_modal_(*this),
-      console_window_(runner_, settings_),
+      console_window_(runner_,
+                      settings_,
+                      [this](const std::string& title,
+                             const std::string& message,
+                             std::function<void()> on_confirm) {
+                        popup_modal_.ShowConfirmation(title, message,
+                                                      std::move(on_confirm));
+                      }),
       blame_lookup_(
           commit_history_,
           commit_diff_,

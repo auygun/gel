@@ -5,6 +5,7 @@
 #ifndef GEL_COMMANDS_GIT_CMD_H
 #define GEL_COMMANDS_GIT_CMD_H
 
+#include <atomic>
 #include <span>
 #include <string>
 
@@ -27,6 +28,8 @@ class GitCmd final : public Git {
 
   struct Result {
     bool success = false;
+    // The process was killed with Kill().
+    bool killed = false;
   };
 
   explicit GitCmd(std::function<void(bool)> busy_callback);
@@ -40,7 +43,8 @@ class GitCmd final : public Git {
   bool Run(std::vector<std::string> args);
 
   // Main thread: merges data streamed by the worker. Call once per frame.
-  // Returns true if a command completed since the last call.
+  // Returns true if a command completed since the last call. A command stopped
+  // with Kill() completes once its process has exited.
   bool Update();
 
   // Main thread: true if the last Update() cleared the output of the previous
@@ -83,13 +87,19 @@ class GitCmd final : public Git {
   // Set by Run() until the worker's Reset() has been merged, so that the
   // previous command's result is not mistaken for the new one's.
   bool awaiting_clear_ = false;
+  // Id of the last Run(), passed as run_id to RunWithArgs(), and of the
+  // last run the worker started. Lets OnKilled() tell whether the killed
+  // process was started.
+  int last_run_id_ = 0;
+  std::atomic<int> requested_run_id_{0};
+  int started_run_id_ = 0;  // Worker thread.
 
   void OnStarted() final;
   void OnOutput(std::string line) final;
   void OnError(std::string line) final;
   void OnProgress(std::string line) final;
   void OnFinished(Exec::Status status, int result) final;
-  void OnKilled() final {}
+  void OnKilled() final;
 };
 
 #endif  // GEL_COMMANDS_GIT_CMD_H

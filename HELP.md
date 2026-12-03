@@ -472,6 +472,11 @@ buttons appear at the bottom:
   (`git <task> --quit`); the console reports the task as cancelled.
 - **Run git-gui** -- Launch `git gui citool` to help resolve conflicts.
 
+While a git command started from the application runs, a **Kill** button
+stops it after confirmation. Commands queued to run after it, such as the
+rest of a purge, are discarded. A killed command may have made part of its
+changes, so the view is refreshed afterwards.
+
 A **Close** button is always available to dismiss the window. When no task
 is in progress, a **Clear** button also appears, which clears the rendered
 console history. The window's position, size, and collapsed/open state are

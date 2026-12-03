@@ -169,19 +169,21 @@ void Git::WorkerMain() {
       if (!procs.empty()) {
         bool any_killed = false;
 
-        // Kill or detach the current process.
-        if (curent_proc_.GetStatus() == Exec::Status::RUNNING) {
-          if (detach) {
-            DLOG(0) << "Detached - pid: " << curent_proc_.pid();
-            curent_proc_.Detach();
-            curent_proc_ = {};
-            detached_.store(true, std::memory_order_relaxed);
-          } else {
+        // Kill or detach the current process. One that has exited but whose
+        // output isn't drained yet is still detached or killed, so that
+        // detached() or OnKilled() reports it in place of OnFinished().
+        if (detach && curent_proc_.GetStatus() != Exec::Status::UNINITIALIZED) {
+          DLOG(0) << "Detached - pid: " << curent_proc_.pid();
+          curent_proc_.Detach();
+          curent_proc_ = {};
+          detached_.store(true, std::memory_order_relaxed);
+        } else if (curent_proc_.GetStatus() != Exec::Status::UNINITIALIZED) {
+          if (curent_proc_.GetStatus() == Exec::Status::RUNNING) {
             curent_proc_.Kill();
-            any_killed = true;
             DLOG(0) << "Killed - pid: " << curent_proc_.pid();
-            death_row_.push_back({std::move(curent_proc_), {}});
           }
+          any_killed = true;
+          death_row_.push_back({std::move(curent_proc_), {}});
         }
 
         // Take the latest process as the new current process.
@@ -243,7 +245,9 @@ void Git::WorkerMain() {
         if (it->proc.GetStatus() != Exec::Status::UNINITIALIZED &&
             Poll(it->proc)) {
           if (it->kill_timer.Elapsed() > 10.0) {
-            it->proc.Kill(true);
+            // Not once reaped, when the pid may have been reused.
+            if (it->proc.GetStatus() == Exec::Status::RUNNING)
+              it->proc.Kill(true);
             Poll(it->proc);
             DLOG(0) << "Terminated (SIGKILL) - pid: " << it->proc.pid();
             it = death_row_.erase(it);

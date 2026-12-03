@@ -13,8 +13,12 @@
 #include "third_party/imgui/imgui/imgui_internal.h"
 
 GitConsoleWindow::GitConsoleWindow(GitCmdRunner& runner,
-                                   PersistentSettings& settings)
-    : runner_(runner), settings_(settings), text_viewer_(*this) {
+                                   PersistentSettings& settings,
+                                   ConfirmCallback confirm)
+    : runner_(runner),
+      settings_(settings),
+      confirm_(std::move(confirm)),
+      text_viewer_(*this) {
   text_viewer_.set_keyboard_scroll(true);
 }
 
@@ -111,6 +115,19 @@ void GitConsoleWindow::Clear() {
   lines_.clear();
   line_types_.clear();
   runner_.task_output().clear();
+}
+
+void GitConsoleWindow::ConfirmKill() {
+  std::string message = "Kill the running \"git " + runner_.command_name() +
+                        "\"? It may leave the repository with part of the "
+                        "command's changes made.";
+  if (size_t queued = runner_.queued_count(); queued > 0) {
+    message += "\n\nThe " + std::to_string(queued) + " command";
+    message += queued == 1 ? " queued after it is" : "s queued after it are";
+    message += " discarded.";
+  }
+  confirm_("Kill command?", message,
+           [this, chain_id = runner_.chain_id()]() { runner_.Kill(chain_id); });
 }
 
 void GitConsoleWindow::Update(bool window_focused) {
@@ -213,6 +230,13 @@ void GitConsoleWindow::Update(bool window_focused) {
       if (ImGui::Button("Run git-gui")) {
         runner_.Spawn({"gui", "citool"}, true);
       }
+      ImGui::SameLine();
+    }
+    if (runner_.IsCommandBusy()) {
+      ImGui::BeginDisabled(runner_.kill_pending());
+      if (ImGui::Button("Kill"))
+        ConfirmKill();
+      ImGui::EndDisabled();
       ImGui::SameLine();
     }
     if (ImGui::Button("Close"))
