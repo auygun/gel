@@ -663,14 +663,12 @@ void Toolbar::RenderRepoMenu(bool& any_toolbar_hovered) {
             "Overwrite " + upstream + " with " + head_label_ +
                 "?\n\nCommits on " + upstream +
                 " that are not in it will be lost. The push is refused if " +
-                upstream + " has changed since it was last fetched, or if " +
-                head_label_ + " never included its last fetched commit.",
+                upstream + " has changed since it was last fetched.",
             [this]() {
-              runner_.Run({"push", "--force-with-lease", "--force-if-includes"},
-                          RefreshScope::kRefs);
+              runner_.Run({"push", "--force-with-lease"}, RefreshScope::kRefs);
             });
       }
-      tooltip("git push --force-with-lease --force-if-includes");
+      tooltip("git push --force-with-lease");
     } else {
       // Without an upstream, a plain push fails. Push to a branch of the same
       // name on the chosen remote, and make that the upstream.

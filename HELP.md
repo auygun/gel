@@ -188,12 +188,11 @@ The toolbar spans the top of the window and contains the following controls
     `git pull --ff-only`. A pull stopped by conflicts leaves a merge or
     rebase in progress, continued or aborted from the console. Disabled
     while HEAD is detached
-  - **Push** -- Submenu: `git push`, or
-    `git push --force-with-lease --force-if-includes` after confirmation
-    (requires Git 2.30 or later). For a branch without an upstream, it lists
-    the remotes instead, pushing to a branch of the same name on the chosen
-    one and tracking it (`git push --set-upstream <remote> HEAD`). Disabled
-    while HEAD is detached
+  - **Push** -- Submenu: `git push`, or `git push --force-with-lease` after
+    confirmation. For a branch without an upstream, it lists the remotes
+    instead, pushing to a branch of the same name on the chosen one and
+    tracking it (`git push --set-upstream <remote> HEAD`). Disabled while HEAD
+    is detached
   - **Fetch** -- `git fetch`. With more than one remote, a submenu fetches
     all remotes or a single one
   - **Update submodules** -- `git submodule update --init --recursive`
