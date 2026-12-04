@@ -15,7 +15,7 @@ constexpr uint16_t kNameIdPostScript = 6;
 // own offset table in front of them. Reading this much covers the collection
 // header plus the per-face directories without mapping a font that is often
 // tens of megabytes.
-constexpr size_t kHeaderReadSize = 64 * 1024;
+constexpr size_t kHeaderReadSize = size_t{64} * 1024;
 
 void AppendUtf8(uint32_t cp, std::string* out) {
   if (cp < 0x80) {

@@ -995,11 +995,15 @@ void DiffContent::OnContextMenu(int line_index) {
       origin = ComputeLineOrigin(file_idx, line_index);
   }
   if (ImGui::MenuItem("Show origin of this line", nullptr, false,
-                      origin.has_value()))
+                      origin.has_value()) &&
+      origin) {
     delegate_.OnShowLineOrigin(origin->file, origin->line, origin->parent);
+  }
   if (ImGui::MenuItem("Run git gui blame on this line", nullptr, false,
-                      origin.has_value()))
+                      origin.has_value()) &&
+      origin) {
     delegate_.OnRunGitGuiBlame(origin->file, origin->line, origin->parent);
+  }
 }
 
 void DiffContent::OnSearchInput(char* buf, size_t buf_size) {

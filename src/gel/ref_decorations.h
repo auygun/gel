@@ -132,6 +132,8 @@ class RefDecorations {
 
   // Returns the commit the labels of refs pointing to |object| are shown on.
   const std::string& Locate(const std::string& object) const;
+  // The result may refer to |object|, so it must outlive the call.
+  const std::string& Locate(std::string&& object) const = delete;
 
   void AddLabel(const std::string& object, const RefKey& key);
   void RemoveLabel(const std::string& object, const RefKey& key);

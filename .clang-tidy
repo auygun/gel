@@ -15,6 +15,7 @@ Checks: >
   -bugprone-multi-level-implicit-pointer-conversion,
   -bugprone-narrowing-conversions,
   -bugprone-reserved-identifier,
+  -bugprone-signed-bitwise,
   -bugprone-suspicious-missing-comma,
   -bugprone-throwing-static-initialization,
   -bugprone-unchecked-string-to-number-conversion,

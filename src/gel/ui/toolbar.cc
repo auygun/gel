@@ -679,9 +679,13 @@ void Toolbar::RenderRepoMenu(bool& any_toolbar_hovered) {
         if (ImGui::MenuItem(label.c_str()))
           runner_.Run({"push", "--set-upstream", remote, "HEAD"},
                       RefreshScope::kRefs);
-        std::string push_tooltip = "git push --set-upstream " + remote +
-                                   " HEAD\nPushes to " + remote + "/" +
-                                   head_label_ + " and tracks it";
+        std::string push_tooltip = "git push --set-upstream ";
+        push_tooltip += remote;
+        push_tooltip += " HEAD\nPushes to ";
+        push_tooltip += remote;
+        push_tooltip += '/';
+        push_tooltip += head_label_;
+        push_tooltip += " and tracks it";
         tooltip(push_tooltip.c_str());
       }
     }

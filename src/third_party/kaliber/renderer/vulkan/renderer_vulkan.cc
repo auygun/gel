@@ -105,7 +105,7 @@ std::vector<uint8_t> CompileGlsl(EShLanguage stage,
     if (error) {
       (*error) = "Failed pre-process:\n";
       (*error) += shader.getInfoLog();
-      (*error) += "\n";
+      (*error) += '\n';
       (*error) += shader.getInfoDebugLog();
     }
 
@@ -119,7 +119,7 @@ std::vector<uint8_t> CompileGlsl(EShLanguage stage,
     if (error) {
       (*error) = "Failed parse:\n";
       (*error) += shader.getInfoLog();
-      (*error) += "\n";
+      (*error) += '\n';
       (*error) += shader.getInfoDebugLog();
     }
     return ret;
@@ -133,7 +133,7 @@ std::vector<uint8_t> CompileGlsl(EShLanguage stage,
     if (error) {
       (*error) = "Failed link:\n";
       (*error) += program.getInfoLog();
-      (*error) += "\n";
+      (*error) += '\n';
       (*error) += program.getInfoDebugLog();
     }
 

@@ -124,7 +124,7 @@ GitChangeSearch::Query BuildChangeSearchQuery(const std::string& term,
       // relative to the current directory as git resolves pathspecs.
       query.pathspecs = SplitWords(term);
       if (!query.pathspecs.empty() && !options.case_sensitive)
-        query.git_options.push_back("--icase-pathspecs");
+        query.git_options.emplace_back("--icase-pathspecs");
       break;
 
     case CommitSearchMode::kAddingRemoving:
@@ -132,7 +132,7 @@ GitChangeSearch::Query BuildChangeSearchQuery(const std::string& term,
       if (!term.empty()) {
         query.diff_options.push_back("-S" + term);
         if (regex)
-          query.diff_options.push_back("--pickaxe-regex");
+          query.diff_options.emplace_back("--pickaxe-regex");
       }
       break;
 
@@ -146,11 +146,11 @@ GitChangeSearch::Query BuildChangeSearchQuery(const std::string& term,
   }
   if (!query.diff_options.empty()) {
     if (!options.case_sensitive)
-      query.diff_options.push_back("--regexp-ignore-case");
+      query.diff_options.emplace_back("--regexp-ignore-case");
     // Only whether a commit matches is needed, not which of its files do, so
     // let git stop at the first matching file. By default it checks every
     // one, which takes several times longer for commits touching many files.
-    query.diff_options.push_back("--pickaxe-all");
+    query.diff_options.emplace_back("--pickaxe-all");
   }
   return query;
 }

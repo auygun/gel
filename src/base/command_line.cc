@@ -42,7 +42,7 @@ CommandLine::CommandLine(int argc,
         name = name.substr(0, eq);
       }
       long_switches_[name] = value;
-    } else if (arg.starts_with("-") && arg.size() > 1) {
+    } else if (arg.starts_with('-') && arg.size() > 1) {
       char flag = arg[1];
       bool takes_value = std::binary_search(value_flags_sorted.begin(),
                                             value_flags_sorted.end(), flag);
