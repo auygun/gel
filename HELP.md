@@ -474,7 +474,7 @@ buttons appear at the bottom:
 - **Abort** -- Cancel the task and roll back to the state before it
   started.
 - **Quit** -- Discard the task state without rolling back changes
-  (`git <task> --quit`); the console reports the task as cancelled.
+  (`git <task> --quit`).
 - **Run git-gui** -- Launch `git gui citool` to help resolve conflicts.
 
 While a git command started from the application runs, a **Kill** button

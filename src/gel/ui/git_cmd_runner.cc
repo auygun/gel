@@ -5,6 +5,7 @@
 #include "gel/ui/git_cmd_runner.h"
 
 #include <algorithm>
+#include <string_view>
 #include <utility>
 
 #include "gel/git_repo.h"
@@ -82,7 +83,7 @@ bool GitCmdRunner::Run(std::vector<std::string> args,
 
   on_failure_ = std::move(on_failure);
   PrepareArgs(args);
-  if (!cmd_.Run(std::move(args)))
+  if (!StartCmd(std::move(args)))
     return false;
   ++chain_id_;
   return true;
@@ -104,10 +105,41 @@ void GitCmdRunner::Kill(int chain_id) {
 void GitCmdRunner::PrepareArgs(std::vector<std::string>& args) {
   PrependTopLevel(args);
   // Add command to output for all commands
-  task_output_ += '\n';
+  if (!task_output_.empty())
+    task_output_ += '\n';
   task_output_ += "$ git";
   for (auto& arg : args)
     task_output_ += ' ' + arg;
+}
+
+bool GitCmdRunner::StartCmd(std::vector<std::string> args) {
+  if (!cmd_.Run(std::move(args))) {
+    AppendInfoLine("Failed to start the process.");
+    return false;
+  }
+  AppendInfoLine("Process " + std::to_string(cmd_.pid()) + " started.");
+  return true;
+}
+
+void GitCmdRunner::AppendEndLine(const GitCmd::Result& result) {
+  std::string line = "Process " + std::to_string(cmd_.pid());
+  if (result.killed) {
+    line += " was killed.";
+  } else if (result.status == Exec::Status::EXITED) {
+    line += " exited with code " + std::to_string(result.exit_code) + ".";
+  } else if (result.status == Exec::Status::KILLED) {
+    line += " was interrupted.";
+  } else {
+    line += " ended abnormally.";
+  }
+  AppendInfoLine(line);
+}
+
+void GitCmdRunner::AppendInfoLine(std::string_view text) {
+  if (!task_output_.empty())
+    task_output_ += '\n';
+  task_output_ += kInfoLinePrefix;
+  task_output_ += text;
 }
 
 void GitCmdRunner::Spawn(std::vector<std::string> args, bool silent) {
@@ -142,15 +174,10 @@ void GitCmdRunner::Update() {
     AppendOutput();
     if (finished) {
       const GitCmd::Result& result = cmd_.GetResult();
-      bool killed = std::exchange(kill_pending_, false);
-      if (killed) {
+      AppendEndLine(result);
+      if (std::exchange(kill_pending_, false)) {
         // Dropped in Kill(), but RunNext() may have queued more since.
         next_args_.clear();
-        if (!task_output_.empty())
-          task_output_ += '\n';
-        task_output_ += kInfoLinePrefix;
-        task_output_ +=
-            result.killed ? "Killed." : "Finished before it could be killed.";
       }
       bool resolved_externally = false;
       // Belongs to this command only, not to any follow-up from RunNext().
@@ -182,26 +209,7 @@ void GitCmdRunner::Update() {
         if (!result.success && !result.killed &&
             (resolved_externally || !on_failure || !on_failure(error)))
           show_console_ = true;
-        GitTask prev_task = task_;
         UpdateTaskState();
-        if (prev_task != GitTask::kNone && task_ == GitTask::kNone) {
-          if (!task_output_.empty())
-            task_output_ += '\n';
-          task_output_ += kInfoLinePrefix;
-          if (cmd_.is_abort())
-            task_output_ += std::string(GetTaskName(prev_task)) + " aborted.";
-          else if (cmd_.is_quit())
-            task_output_ += std::string(GetTaskName(prev_task)) + " cancelled.";
-          else if (result.killed)
-            task_output_ += std::string(GetTaskName(prev_task)) + " killed.";
-          else if (resolved_externally)
-            task_output_ += std::string(GetTaskName(prev_task)) +
-                            " already completed (resolved externally).";
-          else if (result.success)
-            task_output_ += std::string(GetTaskName(prev_task)) + " completed.";
-          else
-            task_output_ += std::string(GetTaskName(prev_task)) + " failed.";
-        }
       } else if (!result.success && !result.killed) {
         next_args_.clear();
         if (on_failure && on_failure(error)) {
@@ -215,7 +223,7 @@ void GitCmdRunner::Update() {
         std::vector<std::string> args = std::move(next_args_.front());
         next_args_.pop_front();
         PrepareArgs(args);
-        cmd_.Run(std::move(args));
+        StartCmd(std::move(args));
       } else {
         next_args_.clear();
         // A killed command may have done part of its work, so it is refreshed
@@ -271,10 +279,8 @@ void GitCmdRunner::RunFollowUp(const char* flag) {
   UpdateTaskState();
   if (task_ == GitTask::kNone) {
     if (prev_task != GitTask::kNone) {
-      if (!task_output_.empty())
-        task_output_ += '\n';
-      task_output_ += kInfoLinePrefix + std::string(GetTaskName(prev_task)) +
-                      " already completed (resolved externally).";
+      AppendInfoLine(std::string(GetTaskName(prev_task)) +
+                     " already completed (resolved externally).");
       cmd_result_callback_(true, false, RefreshScope::kFull);
     }
     return;

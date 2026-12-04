@@ -65,6 +65,11 @@ void GitConsoleWindow::AppendLine(std::string text, LineType type) {
     line_types_.back() = type;
     return;
   }
+  // Commands are separated from the output before them by an empty line.
+  if (type == LineType::kCommand && !lines_.empty() && !lines_.back().empty()) {
+    lines_.emplace_back();
+    line_types_.push_back(LineType::kDefault);
+  }
   lines_.push_back(std::move(text));
   line_types_.push_back(type);
 }

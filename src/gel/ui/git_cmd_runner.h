@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "gel/commands/git_cmd.h"
@@ -19,8 +20,8 @@ enum class GitTask { kNone, kCherryPick, kRevert, kRebase, kMerge };
 enum class TaskState { kIdle, kCmdRunning, kWaitingForUser };
 
 // Prefix byte for informational/status lines in task output (e.g.
-// "Cherry-pick completed."). Stripped during rendering and drawn in a
-// distinct color.
+// "Process 1234 started."). Stripped during rendering and drawn in a distinct
+// color.
 constexpr char kInfoLinePrefix = '\x01';
 
 // Prefix byte for progress lines in task output (e.g. "Rebasing (1/3)"),
@@ -179,6 +180,13 @@ class GitCmdRunner {
   void PrependTopLevel(std::vector<std::string>& args);
   // Prepends the top level and echoes the command to task_output_.
   void PrepareArgs(std::vector<std::string>& args);
+  // Runs |args| in the serialized slot and logs that its process started, or
+  // failed to start.
+  bool StartCmd(std::vector<std::string> args);
+  // Logs that the process in the serialized slot ended, and how.
+  void AppendEndLine(const GitCmd::Result& result);
+  // Appends |text| to task_output_ as an info line.
+  void AppendInfoLine(std::string_view text);
   void AppendOutput();
   void RunFollowUp(const char* flag);
   static GitTask ClassifyCommand(const std::string& cmd_name);

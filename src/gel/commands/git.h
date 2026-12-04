@@ -43,6 +43,10 @@ class Git {
   // Returns true after the process has been detached.
   bool detached() const { return detached_.load(std::memory_order_relaxed); }
 
+  // Main thread: process id of the process started by the last successful
+  // RunWithArgs() call.
+  int last_pid() const { return last_pid_; }
+
   // Whether the running command is listed by BusyTracker for the toolbar's
   // busy spinner (the default), or only reported through the busy callback,
   // which drives the mouse spinner. Set before the first Run.
@@ -88,6 +92,7 @@ class Git {
   std::string pending_label_;  // Guarded by lock_.
   std::mutex lock_;
   int run_id_ = 0;  // Worker thread.
+  int last_pid_ = 0;
   bool show_in_toolbar_ = true;
 
   Exec curent_proc_;

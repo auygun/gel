@@ -30,6 +30,10 @@ class GitCmd final : public Git {
     bool success = false;
     // The process was killed with Kill().
     bool killed = false;
+    // How the process ended, and its exit code if |status| is EXITED. Unset
+    // (UNINITIALIZED) if |killed|.
+    Exec::Status status = Exec::Status::UNINITIALIZED;
+    int exit_code = 0;
   };
 
   explicit GitCmd(std::function<void(bool)> busy_callback);
@@ -58,6 +62,10 @@ class GitCmd final : public Git {
   // Main thread: outcome of the last command. Only valid after Update()
   // returned true.
   const Result& GetResult() const { return buffers_.data<Result>().back(); }
+
+  // Main thread: process id of the process started by the last successful
+  // Run() call.
+  int pid() const { return last_pid(); }
 
   // Returns the subcommand name of the last Run() call (e.g. "cherry-pick").
   const std::string& cmd_name() const { return cmd_name_; }

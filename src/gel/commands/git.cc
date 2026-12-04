@@ -77,6 +77,7 @@ bool Git::RunWithArgs(std::vector<std::string> args,
   Exec proc;
   if (!proc.Start(args, has_stdin))
     return false;
+  last_pid_ = proc.pid();
   {
     std::scoped_lock scoped_lock(lock_);
     new_procs_.push_front(std::move(proc));

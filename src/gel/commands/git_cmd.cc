@@ -64,7 +64,8 @@ void GitCmd::OnProgress(std::string line) {
 }
 
 void GitCmd::OnFinished(Exec::Status status, int exit_code) {
-  buffers_.Push<Result>({status == Exec::Status::EXITED && exit_code == 0});
+  buffers_.Push<Result>({status == Exec::Status::EXITED && exit_code == 0,
+                         false, status, exit_code});
 }
 
 void GitCmd::OnKilled() {
