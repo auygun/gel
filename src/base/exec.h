@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/pipe.h"
@@ -15,6 +16,10 @@
 class Exec {
  public:
   enum class Status { UNINITIALIZED, RUNNING, EXITED, KILLED, SYSTEM_ERROR };
+
+  // Environment variables (name, value) set for the child on top of the
+  // parent's environment, replacing any of the same name.
+  using Environment = std::vector<std::pair<std::string, std::string>>;
 
   Exec() = default;
 
@@ -30,10 +35,11 @@ class Exec {
 
   // Starts |args|, the program and its arguments. The program is searched in
   // PATH unless it has a directory. It runs in |working_dir|, or in the
-  // current directory when empty.
+  // current directory when empty, with |env| added to the environment.
   bool Start(const std::vector<std::string>& args,
              bool with_stdin = false,
-             const std::string& working_dir = {});
+             const std::string& working_dir = {},
+             const Environment& env = {});
 
   bool Poll();
 

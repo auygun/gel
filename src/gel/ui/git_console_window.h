@@ -43,6 +43,10 @@ class GitConsoleWindow : public TextViewer::Delegate {
   void Clear();
   // Asks for confirmation, then kills the running command.
   void ConfirmKill();
+  // Draws the row answering the question from git or ssh, if any.
+  void DrawPromptRow();
+  // Wipes the text typed and the copies ImGui keeps of it.
+  void ClearPromptInput();
 
   GitCmdRunner& runner_;
   PersistentSettings& settings_;
@@ -59,6 +63,14 @@ class GitConsoleWindow : public TextViewer::Delegate {
 
   std::vector<std::string> lines_;
   std::vector<LineType> line_types_;
+
+  // Answer being typed for the question from git or ssh.
+  char prompt_input_[1024] = {};
+  // Request id of the question last shown, to focus the input for a new one
+  // and wipe it once the question is gone.
+  int prompt_id_ = 0;
+  // ImGui id of the input field.
+  unsigned int prompt_input_id_ = 0;
 };
 
 #endif  // GEL_UI_GIT_CONSOLE_WINDOW_H

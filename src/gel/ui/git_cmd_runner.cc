@@ -105,6 +105,9 @@ void GitCmdRunner::Kill(int chain_id) {
     return;
   kill_pending_ = true;
   next_args_.clear();
+  // ssh, started by git, keeps git's output open, so the command doesn't end
+  // while ssh waits for an answer.
+  CancelPrompts();
   cmd_.Kill();
 }
 
@@ -118,6 +121,8 @@ void GitCmdRunner::PrepareArgs(std::vector<std::string>& args) {
 }
 
 bool GitCmdRunner::StartCmd(std::vector<std::string> args) {
+  // Lets git and ssh ask for passwords and passphrases in the console.
+  cmd_.set_environment(AskpassServer::Get().GetEnvironment());
   if (!cmd_.Run(std::move(args))) {
     AppendInfoLine("Failed to start the process.");
     return false;
@@ -167,12 +172,63 @@ void GitCmdRunner::AppendOutput() {
   }
 }
 
+void GitCmdRunner::UpdatePrompts() {
+  auto& server = AskpassServer::Get();
+  for (auto& request : server.TakeRequests()) {
+    // Only commands in the serialized slot can ask. A question that comes in
+    // after the command ended or was killed is from a leftover process.
+    if (!cmd_.running() || kill_pending_) {
+      server.Cancel(request.id);
+      continue;
+    }
+    // Shown like on a terminal. A question spanning several lines (e.g. to
+    // accept a host key) is split by the console.
+    task_output_.push_back({ConsoleLine::Type::kOutput, request.prompt});
+    if (request.kind == AskpassServer::Kind::kNotify) {
+      // Only tells something (e.g. to touch a security key).
+      server.Reply(request.id, {});
+      continue;
+    }
+    show_console_ = true;
+    prompts_.push_back(std::move(request));
+  }
+  // ssh, for one, may stop waiting for an answer.
+  std::erase_if(prompts_, [&server](const AskpassServer::Request& request) {
+    if (!server.IsGone(request.id))
+      return false;
+    server.Cancel(request.id);
+    return true;
+  });
+}
+
+void GitCmdRunner::AnswerPrompt(std::string_view answer) {
+  if (prompts_.empty())
+    return;
+  AskpassServer::Get().Reply(prompts_.front().id, answer);
+  prompts_.pop_front();
+}
+
+void GitCmdRunner::CancelPrompt() {
+  if (prompts_.empty())
+    return;
+  AskpassServer::Get().Cancel(prompts_.front().id);
+  prompts_.pop_front();
+}
+
+void GitCmdRunner::CancelPrompts() {
+  while (!prompts_.empty())
+    CancelPrompt();
+}
+
 void GitCmdRunner::Update() {
   {
     bool finished = cmd_.Update();
     // Track output for all commands.
     AppendOutput();
+    UpdatePrompts();
     if (finished) {
+      // Nothing is left to answer them.
+      CancelPrompts();
       const GitCmd::Result& result = cmd_.GetResult();
       AppendEndLine(result);
       if (std::exchange(kill_pending_, false)) {

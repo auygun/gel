@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "base/command_line.h"
+#include "gel/askpass.h"
 #include "gel/commands/busy_tracker.h"
 #include "gel/dejavu_sans_mono.h"
 #include "icon_data.h"
@@ -29,6 +30,14 @@ using namespace eng;
 namespace eng {
 
 extern void KaliberMain(Platform* platform) {
+  // Started by git or ssh to ask the user for a password: hand the question to
+  // the gel that ran the command, without opening a window.
+  if (auto exit_code = AskpassServer::RunHelperIfRequested(
+          platform->GetMainArgC(), platform->GetMainArgV())) {
+    std::fflush(nullptr);
+    std::_Exit(*exit_code);
+  }
+
   // git log short options that take a value. The second list takes an
   // optional value that has to be attached (e.g. -U5).
   const CommandLine command_line(
@@ -304,6 +313,9 @@ std::pair<std::unique_ptr<Renderer>, std::unique_ptr<ImguiBackend>> Gel::Run(
   // run. Wake it when one starts or ends, so it notices.
   BusyTracker::Get().SetOnChanged(
       [platform = platform_] { platform->WakeEventLoop(); });
+  // Questions from git or ssh arrive on the askpass server's thread.
+  AskpassServer::Get().SetOnRequest(
+      [platform = platform_] { platform->WakeEventLoop(); });
 
   main_window_.Initialize(command_line);
 
@@ -378,6 +390,9 @@ std::pair<std::unique_ptr<Renderer>, std::unique_ptr<ImguiBackend>> Gel::Run(
     DrawFrame(/*process_input=*/true);
   }
   in_main_loop_ = false;
+
+  // Cancels the questions not answered, and removes the server's socket.
+  AskpassServer::Get().Stop();
 
   // Save window geometry and panel layout before exiting.
   settings_.window_maximized = platform_->IsMaximized();

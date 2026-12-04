@@ -22,8 +22,9 @@ void InputTextPrimaryPaste(char* buf, size_t buf_size);
 
 // Right-click context menu for InputText widgets (Select all, Copy, Cut,
 // Paste), plus middle-click paste (see InputTextPrimaryPaste()). Call
-// immediately after ImGui::InputText().
-void InputTextContextMenu(char* buf, size_t buf_size);
+// immediately after ImGui::InputText(). With |secret| (a password field),
+// Copy and Cut are disabled, as ImGui does for their shortcuts.
+void InputTextContextMenu(char* buf, size_t buf_size, bool secret = false);
 
 // Shows a delayed tooltip for the last ImGui item. Tracks hover state via
 // |any_hovered|. When |tooltip_suppressed| is true (e.g. after a click),

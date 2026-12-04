@@ -11,13 +11,64 @@
 #include <unistd.h>
 #include <cerrno>
 #include <csignal>
+#include <cstring>
 
 #include "third_party/kaliber/base/log.h"
 
+extern char** environ;
+
+namespace {
+
+// The parent's environment with |env| added, as "name=value" strings.
+std::vector<std::string> BuildEnvironment(const Exec::Environment& env) {
+  std::vector<std::string> result;
+  for (char** var = environ; *var; ++var) {
+    const char* eq = std::strchr(*var, '=');
+    size_t name_length = eq ? static_cast<size_t>(eq - *var) : 0;
+    bool replaced = false;
+    for (auto& [name, value] : env) {
+      if (name.size() == name_length &&
+          std::strncmp(*var, name.c_str(), name_length) == 0) {
+        replaced = true;
+        break;
+      }
+    }
+    if (!replaced)
+      result.emplace_back(*var);
+  }
+  for (auto& [name, value] : env) {
+    std::string& var = result.emplace_back(name);
+    var += '=';
+    var += value;
+  }
+  return result;
+}
+
+}  // namespace
+
 bool Exec::Start(const std::vector<std::string>& args,
                  bool with_stdin,
-                 const std::string& working_dir) {
+                 const std::string& working_dir,
+                 const Environment& env) {
   DCHECK(status_ == Status::UNINITIALIZED);
+
+  // Everything the child needs is allocated before fork(): another thread may
+  // hold the allocator's lock at the time, which the child would wait on
+  // forever.
+  std::vector<const char*> pargs;
+  pargs.reserve(args.size() + 1);
+  for (auto const& arg : args)
+    pargs.push_back(arg.c_str());
+  pargs.push_back(nullptr);
+  std::vector<std::string> env_strings;
+  std::vector<char*> envp;
+  if (!env.empty()) {
+    env_strings = BuildEnvironment(env);
+    envp.reserve(env_strings.size() + 1);
+    for (auto& var : env_strings)
+      envp.push_back(var.data());
+    envp.push_back(nullptr);
+  }
 
   if (with_stdin && !in_pipe_.Create()) {
     DLOG(0) << "in_pipe failed";
@@ -59,12 +110,9 @@ bool Exec::Start(const std::vector<std::string>& args,
     if (!working_dir.empty() && chdir(working_dir.c_str()) != 0)
       _exit(-1);
 
-    std::vector<const char*> pargs;
-    pargs.reserve(args.size());
-    for (auto const& arg : args) {
-      pargs.push_back(arg.c_str());
-    }
-    pargs.push_back(nullptr);
+    // execvp() passes environ on to the program.
+    if (!envp.empty())
+      environ = envp.data();
     execvp(pargs.front(), const_cast<char* const*>(pargs.data()));
     _exit(-1);
   } else {

@@ -9,8 +9,10 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "gel/askpass.h"
 #include "gel/commands/git_cmd.h"
 
 class GitRepo;
@@ -162,6 +164,21 @@ class GitCmdRunner {
   // Returns true (once) when the console window should be shown.
   bool ConsumeShowConsole();
 
+  // The oldest question from git or ssh (e.g. for a passphrase) for the
+  // command in the serialized slot that waits for an answer, or null.
+  const AskpassServer::Request* prompt() const {
+    return prompts_.empty() ? nullptr : &prompts_.front();
+  }
+
+  // Answers prompt() with |answer|.
+  void AnswerPrompt(std::string_view answer);
+
+  // Answers prompt() as cancelled by the user.
+  void CancelPrompt();
+
+  // Cancels all questions waiting for an answer.
+  void CancelPrompts();
+
  private:
   GitRepo& git_repo_;
   std::function<void(bool)> busy_callback_;
@@ -189,6 +206,8 @@ class GitCmdRunner {
   std::deque<std::vector<std::string>> next_args_;
   // Number of output lines of the running command appended to task_output_.
   size_t output_lines_appended_ = 0;
+  // Questions from git or ssh waiting for an answer, oldest first.
+  std::deque<AskpassServer::Request> prompts_;
 
   void PrependTopLevel(std::vector<std::string>& args);
   // Prepends the top level and echoes the command to task_output_.
@@ -201,6 +220,9 @@ class GitCmdRunner {
   // Appends |text| to task_output_ as an info line.
   void AppendInfoLine(std::string text);
   void AppendOutput();
+  // Takes new questions from git or ssh, and drops those whose asker has
+  // gone.
+  void UpdatePrompts();
   void RunFollowUp(const char* flag);
   static GitTask ClassifyCommand(const std::string& cmd_name);
 };

@@ -217,7 +217,7 @@ void InputTextPrimaryPaste(char* buf, size_t buf_size) {
   }
 }
 
-void InputTextContextMenu(char* buf, size_t buf_size) {
+void InputTextContextMenu(char* buf, size_t buf_size, bool secret) {
   ImGuiID id = ImGui::GetItemID();
 
   // Capture cursor and selection state on right-click before the popup steals
@@ -289,7 +289,7 @@ void InputTextContextMenu(char* buf, size_t buf_size) {
       deferred_action = DeferredAction::kSelectAll;
       deferred_step = 0;
     }
-    if (ImGui::MenuItem("Copy", nullptr, false, has_text)) {
+    if (ImGui::MenuItem("Copy", nullptr, false, has_text && !secret)) {
       if (has_sel) {
         int end = std::min(saved_sel_end, static_cast<int>(strlen(buf)));
         std::string s(buf + saved_sel_start, buf + end);
@@ -298,7 +298,7 @@ void InputTextContextMenu(char* buf, size_t buf_size) {
         ImGui::SetClipboardText(buf);
       }
     }
-    if (ImGui::MenuItem("Cut", nullptr, false, has_text)) {
+    if (ImGui::MenuItem("Cut", nullptr, false, has_text && !secret)) {
       int cut_cursor = 0;
       if (has_sel) {
         int end = std::min(saved_sel_end, static_cast<int>(strlen(buf)));

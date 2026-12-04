@@ -478,6 +478,15 @@ buttons appear at the bottom:
   (`git <task> --quit`).
 - **Run git-gui** -- Launch `git gui citool` to help resolve conflicts.
 
+When git or ssh needs an answer from you -- a key's passphrase, a user name
+or password for an HTTPS remote, or whether to trust a server's host key --
+the question appears in the console, which opens if it is closed. Type the
+answer in the field below the output and press **Enter** or **OK** (a
+passphrase or password is hidden while typed), or click **Cancel**. Yes/no
+questions are answered with **Yes** and **No** buttons. Answers are not shown
+in the console. Questions are only asked when nothing else provides the
+answer, such as ssh-agent or a git credential helper.
+
 While a git command started from the application runs, a **Kill** button
 stops it after confirmation. Commands queued to run after it, such as the
 rest of a purge, are discarded. A killed command may have made part of its

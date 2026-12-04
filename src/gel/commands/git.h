@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "base/exec.h"
@@ -51,6 +52,10 @@ class Git {
   // busy spinner (the default), or only reported through the busy callback,
   // which drives the mouse spinner. Set before the first Run.
   void set_show_in_toolbar(bool show) { show_in_toolbar_ = show; }
+
+  // Main thread: environment variables added for the processes started from
+  // here on.
+  void set_environment(Exec::Environment env) { env_ = std::move(env); }
 
  protected:
   // Starts a new git process with the given arguments. Any currently running
@@ -94,6 +99,7 @@ class Git {
   int run_id_ = 0;  // Worker thread.
   int last_pid_ = 0;
   bool show_in_toolbar_ = true;
+  Exec::Environment env_;
 
   Exec curent_proc_;
 

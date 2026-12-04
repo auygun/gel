@@ -5,8 +5,66 @@
 #include "base/exec.h"
 
 #include <algorithm>
+#include <cwchar>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "third_party/kaliber/base/log.h"
+
+namespace {
+
+std::wstring Utf8ToWide(const std::string& text) {
+  int size = MultiByteToWideChar(CP_UTF8, 0, text.data(),
+                                 static_cast<int>(text.size()), nullptr, 0);
+  if (size <= 0)
+    return {};
+  std::wstring wide(static_cast<size_t>(size), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                      wide.data(), size);
+  return wide;
+}
+
+// The parent's environment with |env| added, as an environment block for
+// CREATE_UNICODE_ENVIRONMENT: "name=value" strings, each terminated by a
+// NUL, with another NUL after the last.
+std::wstring BuildEnvironmentBlock(const Exec::Environment& env) {
+  std::vector<std::pair<std::wstring, std::wstring>> added;
+  for (auto& [name, value] : env)
+    added.emplace_back(Utf8ToWide(name), Utf8ToWide(value));
+
+  std::wstring block;
+  if (wchar_t* strings = GetEnvironmentStringsW()) {
+    for (const wchar_t* var = strings; *var; var += wcslen(var) + 1) {
+      // Names of hidden variables such as "=C:" start with '='.
+      const wchar_t* eq = wcschr(var + 1, L'=');
+      size_t name_length = eq ? static_cast<size_t>(eq - var) : 0;
+      bool replaced = false;
+      for (auto& [name, value] : added) {
+        if (name.size() == name_length &&
+            _wcsnicmp(var, name.c_str(), name_length) == 0) {
+          replaced = true;
+          break;
+        }
+      }
+      if (!replaced) {
+        block += var;
+        block += L'\0';
+      }
+    }
+    FreeEnvironmentStringsW(strings);
+  }
+  for (auto& [name, value] : added) {
+    block += name;
+    block += L'=';
+    block += value;
+    block += L'\0';
+  }
+  block += L'\0';
+  return block;
+}
+
+}  // namespace
 
 Exec::~Exec() {
   if (process_handle_ != INVALID_HANDLE_VALUE)
@@ -64,7 +122,8 @@ Exec& Exec::operator=(Exec&& other) noexcept {
 
 bool Exec::Start(const std::vector<std::string>& args,
                  bool with_stdin,
-                 const std::string& working_dir) {
+                 const std::string& working_dir,
+                 const Environment& env) {
   DCHECK(status_ == Status::UNINITIALIZED);
 
   if (with_stdin && !in_pipe_.Create()) {
@@ -120,9 +179,16 @@ bool Exec::Start(const std::vector<std::string>& args,
   si.hStdOutput = out_pipe_[Pipe::kWrite];
   si.hStdError = err_pipe_[Pipe::kWrite];
 
+  std::wstring env_block;
+  DWORD flags = CREATE_NO_WINDOW;
+  if (!env.empty()) {
+    env_block = BuildEnvironmentBlock(env);
+    flags |= CREATE_UNICODE_ENVIRONMENT;
+  }
+
   PROCESS_INFORMATION pi = {};
-  if (!CreateProcessA(nullptr, cmd_line.data(), nullptr, nullptr, TRUE,
-                      CREATE_NO_WINDOW, nullptr,
+  if (!CreateProcessA(nullptr, cmd_line.data(), nullptr, nullptr, TRUE, flags,
+                      env.empty() ? nullptr : env_block.data(),
                       working_dir.empty() ? nullptr : working_dir.c_str(), &si,
                       &pi)) {
     DLOG(0) << "CreateProcess failed: " << GetLastError();

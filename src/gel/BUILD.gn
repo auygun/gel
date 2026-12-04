@@ -74,6 +74,8 @@ config("gen_data_include") {
 
 executable("gel") {
   sources = [
+    "askpass.cc",
+    "askpass.h",
     "commands/busy_tracker.cc",
     "commands/busy_tracker.h",
     "commands/git.cc",
@@ -209,7 +211,13 @@ executable("gel") {
   ]
 
   if (is_win) {
-    sources += [ "gel.rc" ]
+    sources += [
+      "askpass_win.cc",
+      "gel.rc",
+    ]
     deps += [ ":icon_ico" ]
+    libs = [ "shell32.lib" ]
+  } else {
+    sources += [ "askpass_posix.cc" ]
   }
 }

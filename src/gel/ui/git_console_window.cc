@@ -5,6 +5,7 @@
 #include "gel/ui/git_console_window.h"
 
 #include <algorithm>
+#include <cstring>
 #include <string_view>
 
 #include "gel/ui/style.h"
@@ -133,6 +134,110 @@ void GitConsoleWindow::ConfirmKill() {
            [this, chain_id = runner_.chain_id()]() { runner_.Kill(chain_id); });
 }
 
+namespace {
+
+// How a question from git or ssh is answered.
+enum class PromptStyle {
+  // Text that is hidden while typed, e.g. a passphrase.
+  kSecret,
+  // Text that is shown, e.g. a user name.
+  kText,
+  // "yes" or "no" as text, e.g. to accept a host key.
+  kYesNoText,
+  // Yes or no, given by the exit code of the askpass program.
+  kConfirm,
+};
+
+PromptStyle GetPromptStyle(const AskpassServer::Request& request) {
+  if (request.kind == AskpassServer::Kind::kConfirm)
+    return PromptStyle::kConfirm;
+  std::string_view prompt = request.prompt;
+  // ssh: "Are you sure you want to continue connecting (yes/no/
+  // [fingerprint])?"
+  if (prompt.find("(yes/no") != std::string_view::npos)
+    return PromptStyle::kYesNoText;
+  // git: "Username for 'https://example.com': "
+  if (prompt.starts_with("Username"))
+    return PromptStyle::kText;
+  return PromptStyle::kSecret;
+}
+
+}  // namespace
+
+void GitConsoleWindow::ClearPromptInput() {
+  SecureZero(prompt_input_, sizeof(prompt_input_));
+  // ImGui edits a copy of the text, and keeps the text it started with to
+  // revert to.
+  if (ImGuiInputTextState* state = ImGui::GetInputTextState(prompt_input_id_)) {
+    if (state->TextA.Data)
+      SecureZero(state->TextA.Data, state->TextA.Size);
+    if (state->TextToRevertTo.Data)
+      SecureZero(state->TextToRevertTo.Data, state->TextToRevertTo.Size);
+    state->TextLen = 0;
+    state->WantReloadUserBuf = true;
+  }
+  // And copies the text when the field loses focus.
+  ImGuiContext& g = *ImGui::GetCurrentContext();
+  if (g.InputTextDeactivatedState.TextA.Data) {
+    SecureZero(g.InputTextDeactivatedState.TextA.Data,
+               g.InputTextDeactivatedState.TextA.Size);
+  }
+}
+
+void GitConsoleWindow::DrawPromptRow() {
+  const AskpassServer::Request* request = runner_.prompt();
+  if (!request)
+    return;
+  PromptStyle style = GetPromptStyle(*request);
+  bool is_new = request->id != prompt_id_;
+  prompt_id_ = request->id;
+
+  ImGui::PushID(request->id);
+  if (style == PromptStyle::kConfirm || style == PromptStyle::kYesNoText) {
+    if (ImGui::Button("Yes")) {
+      runner_.AnswerPrompt(style == PromptStyle::kYesNoText ? "yes" : "");
+    } else {
+      ImGui::SameLine();
+      if (ImGui::Button("No")) {
+        if (style == PromptStyle::kYesNoText)
+          runner_.AnswerPrompt("no");
+        else
+          runner_.CancelPrompt();
+      }
+    }
+    ImGui::PopID();
+    return;
+  }
+
+  const ImGuiStyle& im_style = ImGui::GetStyle();
+  float buttons_width =
+      ImGui::CalcTextSize("OK").x + ImGui::CalcTextSize("Cancel").x +
+      im_style.FramePadding.x * 4 + im_style.ItemSpacing.x * 2;
+  ImGui::SetNextItemWidth(
+      (std::max)(ImGui::GetContentRegionAvail().x - buttons_width, 100.0f));
+  if (is_new)
+    ImGui::SetKeyboardFocusHere();
+  ImGuiInputTextFlags flags =
+      ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_NoUndoRedo;
+  if (style == PromptStyle::kSecret)
+    flags |= ImGuiInputTextFlags_Password;
+  bool entered = ImGui::InputText("##prompt_input", prompt_input_,
+                                  sizeof(prompt_input_), flags);
+  prompt_input_id_ = ImGui::GetItemID();
+  InputTextContextMenu(prompt_input_, sizeof(prompt_input_),
+                       style == PromptStyle::kSecret);
+  ImGui::SameLine();
+  bool ok = ImGui::Button("OK");
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel")) {
+    runner_.CancelPrompt();
+  } else if (entered || ok) {
+    runner_.AnswerPrompt(
+        std::string_view(prompt_input_, std::strlen(prompt_input_)));
+  }
+  ImGui::PopID();
+}
+
 void GitConsoleWindow::Update(bool window_focused) {
   if (restore_pending_) {
     restore_pending_ = false;
@@ -143,6 +248,15 @@ void GitConsoleWindow::Update(bool window_focused) {
   if (should_show && !open_) {
     show_ = true;
   }
+  // Wipe what was typed once the question is answered or gone, e.g. when
+  // ssh stopped waiting. A new question needs the window open and expanded.
+  const AskpassServer::Request* request = runner_.prompt();
+  if (prompt_id_ != 0 && (!request || request->id != prompt_id_)) {
+    ClearPromptInput();
+    prompt_id_ = 0;
+  }
+  if (request && request->id != prompt_id_)
+    Open();
 
   char popup_title[64];
   const char* task_name = GetTaskName(runner_.task());
@@ -175,6 +289,11 @@ void GitConsoleWindow::Update(bool window_focused) {
     open_ = true;
   }
 
+  // Closing the console cancels the questions waiting for an answer, which
+  // nothing would show while it's closed.
+  if (!open_ && runner_.prompt())
+    runner_.CancelPrompts();
+
   if (!open_)
     return;
   if (uncollapse_) {
@@ -197,8 +316,11 @@ void GitConsoleWindow::Update(bool window_focused) {
       RebuildLines();
     }
 
-    // Reserve space for the button row at the bottom.
+    // Reserve space for the button row at the bottom, and the row answering
+    // a question from git or ssh above it.
     float reserved = ImGui::GetFrameHeightWithSpacing();
+    if (runner_.prompt())
+      reserved += ImGui::GetFrameHeightWithSpacing();
 
     ImGui::BeginChild("##tv_container", ImVec2(0, -reserved));
     text_viewer_.Update(0, lines_, &search_options_);
@@ -210,6 +332,8 @@ void GitConsoleWindow::Update(bool window_focused) {
       text_viewer_.ScrollToLine(static_cast<int>(lines_.size()) - 1);
 
     last_state_ = state;
+
+    DrawPromptRow();
 
     if (state == TaskState::kWaitingForUser) {
       if (ImGui::Button("Continue")) {
