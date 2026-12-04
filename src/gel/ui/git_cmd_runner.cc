@@ -65,6 +65,8 @@ bool GitCmdRunner::Run(std::vector<std::string> args,
   refresh_scope_ = scope;
   std::string cmd_name = args.empty() ? "" : args[0];
   GitTask task = ClassifyCommand(cmd_name);
+  GitTask prev_task = task_;
+  TaskState prev_task_state = task_state_;
 
   if (task != GitTask::kNone) {
     if (task_ != GitTask::kNone) {
@@ -83,8 +85,13 @@ bool GitCmdRunner::Run(std::vector<std::string> args,
 
   on_failure_ = std::move(on_failure);
   PrepareArgs(args);
-  if (!StartCmd(std::move(args)))
+  if (!StartCmd(std::move(args))) {
+    // Nothing runs, so the task is left as it was.
+    task_ = prev_task;
+    task_state_ = prev_task_state;
+    show_console_ = true;
     return false;
+  }
   ++chain_id_;
   return true;
 }
@@ -219,19 +226,27 @@ void GitCmdRunner::Update() {
         }
       }
 
+      // A killed command may have done part of its work, so it is refreshed
+      // after like a successful one. Taken before starting the next command
+      // in the chain, which replaces the name and flags of cmd_.
+      bool refresh_as_success =
+          result.success || resolved_externally || result.killed;
+      bool is_cancel =
+          (cmd_.is_abort() || cmd_.is_quit()) && !resolved_externally;
+      bool started_next = false;
       if (result.success && !next_args_.empty()) {
         std::vector<std::string> args = std::move(next_args_.front());
         next_args_.pop_front();
         PrepareArgs(args);
-        StartCmd(std::move(args));
-      } else {
+        started_next = StartCmd(std::move(args));
+        // The commands before it in the chain did their work, so the chain
+        // ends as after success.
+        if (!started_next)
+          show_console_ = true;
+      }
+      if (!started_next) {
         next_args_.clear();
-        // A killed command may have done part of its work, so it is refreshed
-        // after like a successful one.
-        cmd_result_callback_(
-            result.success || resolved_externally || result.killed,
-            (cmd_.is_abort() || cmd_.is_quit()) && !resolved_externally,
-            refresh_scope_);
+        cmd_result_callback_(refresh_as_success, is_cancel, refresh_scope_);
       }
     }
   }
