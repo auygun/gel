@@ -57,10 +57,15 @@ void RenderBranchMenuItems(
 // tag label menus, and branch label menus.
 class CommitContextMenu {
  public:
-  CommitContextMenu(GitCmdRunner& runner,
-                    const RefDecorations& ref_decorations,
-                    std::function<void(const std::string&)> open_in_new_window,
-                    ConfirmFn confirm);
+  // |reset_to_commit| is called with the mode ("--soft", "--mixed" or
+  // "--hard") and the commit when a commit row's reset is chosen.
+  CommitContextMenu(
+      GitCmdRunner& runner,
+      const RefDecorations& ref_decorations,
+      std::function<void(const std::string&)> open_in_new_window,
+      ConfirmFn confirm,
+      std::function<void(const std::string& mode, const std::string& commit)>
+          reset_to_commit);
 
   // Renders the right-click context menu for a commit row. Returns true if the
   // popup is open.
@@ -95,6 +100,7 @@ class CommitContextMenu {
   const RefDecorations& ref_decorations_;
   std::function<void(const std::string&)> open_in_new_window_;
   ConfirmFn confirm_;
+  std::function<void(const std::string&, const std::string&)> reset_to_commit_;
   char tag_create_input_[128] = {};
   char branch_create_input_[128] = {};
   BranchMenuInputs branch_inputs_;

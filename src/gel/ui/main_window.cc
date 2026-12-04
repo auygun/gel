@@ -42,6 +42,9 @@ MainWindow::MainWindow(GraphicsDelegate& graphics_delegate,
           git_repo_,
           [this](bool b) { on_busy_changed_(b); },
           [this](bool success, bool is_cancel, RefreshScope scope) {
+            // Used only once a reset completed, which comes as kReset.
+            if (!success || is_cancel || scope != RefreshScope::kReset)
+              pending_reset_target_.clear();
             if (!success || is_cancel) {
               toolbar_.UpdateHeadStatus();
               if (!browsing_specific_ref_)
@@ -51,6 +54,8 @@ MainWindow::MainWindow(GraphicsDelegate& graphics_delegate,
                 git_status_.Run();
               RerunDiff();
               ReloadTreeSource();
+            } else if (scope == RefreshScope::kReset) {
+              OnResetToCommit(std::exchange(pending_reset_target_, {}));
             } else if (scope == RefreshScope::kRefs &&
                        !browsing_specific_ref_) {
               // The history of HEAD and the working tree are unchanged;
@@ -245,6 +250,7 @@ void MainWindow::Initialize(const CommandLine& command_line) {
   // browsing a specific ref rather than HEAD. Staged/Unstaged rows relate
   // to the current working tree (HEAD) and should not be shown.
   browsing_specific_ref_ = !command_line.GetArgs().empty();
+  reverse_order_ = command_line.HasSwitch("reverse");
 
   git_diff_.SetLinesOfContext(settings_.context_lines);
   git_diff_.SetMergeDiffMode(settings_.merge_diff_mode);
@@ -260,6 +266,7 @@ void MainWindow::Initialize(const CommandLine& command_line) {
 }
 
 void MainWindow::Refresh() {
+  commit_history_.ClearResetTarget();
   commit_search_.Cancel();
   commit_history_.ClearSelectionHistory();
   git_log_.Run();
@@ -389,6 +396,10 @@ void MainWindow::MergeWorkerData() {
   git_log_.Update();
   ref_decorations_.Update();
   if (git_log_.DidClear()) {
+    // Refresh() cleared the reset target, but a reset that completed before
+    // the history was cleared set a new one, found by position in the old
+    // history. The new one may still list the commits it doesn't reach.
+    commit_history_.RestartResetTarget();
     commit_search_.OnCommitsCleared();
     commit_history_.ResetGraph();
     commit_history_.ScrollToSelected();
@@ -641,6 +652,37 @@ void MainWindow::OnCommitSelected(const std::string& commit,
 
 void MainWindow::OnRevertAllRequested() {
   commit_diff_.RevertAll();
+}
+
+void MainWindow::OnResetToCommitRequested(const std::string& mode,
+                                          const std::string& commit) {
+  // When browsing specific refs, which commits are listed may not change with
+  // HEAD, so the history is reloaded as after any other command. So it is in
+  // reverse order, where finding the commits to draw disabled would take very
+  // long in a huge history.
+  if (browsing_specific_ref_ || reverse_order_) {
+    runner_.Run({"reset", mode, commit});
+    return;
+  }
+  if (runner_.Run({"reset", mode, commit}, RefreshScope::kReset))
+    pending_reset_target_ = commit;
+}
+
+void MainWindow::OnResetToCommit(std::string commit) {
+  // The history isn't reloaded: the commits a reload would drop are drawn
+  // disabled instead, until the user refreshes.
+  commit_history_.SetResetTarget(std::move(commit));
+  git_status_.Run();
+  // The checked-out branch's label moves to the commit.
+  ref_decorations_.Run();
+  // The synthetic rows keep their identity, so the diff self-heal won't
+  // rerun their diff.
+  if (commit_history_.IsUnstagedSelected() ||
+      commit_history_.IsStagedSelected())
+    RerunDiff();
+  ReloadTreeSource();
+  runner_.UpdateTaskState();
+  toolbar_.UpdateHeadStatus();
 }
 
 void MainWindow::OnConfirmationRequested(std::string_view title,

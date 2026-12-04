@@ -191,6 +191,8 @@ executable("gel") {
     "ui/upper_panel/commit_history.h",
     "ui/upper_panel/commit_modal.cc",
     "ui/upper_panel/commit_modal.h",
+    "ui/upper_panel/reset_reachability.cc",
+    "ui/upper_panel/reset_reachability.h",
     "ui/utils.cc",
     "ui/utils.h",
   ]

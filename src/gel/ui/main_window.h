@@ -152,6 +152,12 @@ class MainWindow final : public CommitHistory::Delegate,
   // Whether the tree view missed a reload while hidden.
   bool tree_stale_ = false;
   bool browsing_specific_ref_ = false;
+  // Listed with --reverse, where finding the commits a reset leaves, which
+  // walks from children to parents, takes a round per commit.
+  bool reverse_order_ = false;
+  // The commit a running "git reset" started by OnResetToCommitRequested()
+  // moves HEAD to.
+  std::string pending_reset_target_;
   // The revisions passed on the command line, shown in the window title.
   std::string revision_range_;
   std::string window_title_;
@@ -180,12 +186,17 @@ class MainWindow final : public CommitHistory::Delegate,
   void MergeWorkerData();
   void ApplyPendingStyle();
   void HandleKeyboardShortcuts();
+  // Refreshes what a successful reset of HEAD to listed commit |commit|
+  // changed, keeping the history.
+  void OnResetToCommit(std::string commit);
 
   // CommitHistory::Delegate implementation
   void OnCommitSelected(const std::string& commit,
                         bool reselected,
                         bool from_history) final;
   void OnRevertAllRequested() final;
+  void OnResetToCommitRequested(const std::string& mode,
+                                const std::string& commit) final;
   // Also implements Toolbar::Delegate.
   void OnConfirmationRequested(std::string_view title,
                                std::string message,
@@ -225,7 +236,8 @@ class MainWindow final : public CommitHistory::Delegate,
   bool IsSubmoduleCheckedOut(const std::string& path) const final;
   void OnOpenSubmoduleRequested(const std::string& path) final;
 
-  // Toolbar::Delegate implementation
+  // Toolbar::Delegate implementation (also implements
+  // CommitHistory::Delegate's OnKeepDrawingRequested()).
   void SelectCommitByHash(std::string_view query) final;
   int GetTotalRowCount() const final;
   int GetSelectedRowIndex() const final;

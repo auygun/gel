@@ -8,12 +8,14 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "gel/ui/commit_search_mode.h"
 #include "gel/ui/upper_panel/commit_context_menu.h"
 #include "gel/ui/upper_panel/commit_graph.h"
 #include "gel/ui/upper_panel/commit_modal.h"
+#include "gel/ui/upper_panel/reset_reachability.h"
 
 class GitCmdRunner;
 class GitLog;
@@ -38,6 +40,13 @@ class CommitHistory {
     virtual void OnConfirmationRequested(std::string_view title,
                                          std::string message,
                                          std::function<void()> on_confirm) = 0;
+    // Asks to reset HEAD to listed commit |commit|. |mode| is "--soft",
+    // "--mixed", "--hard" or "--keep".
+    virtual void OnResetToCommitRequested(const std::string& mode,
+                                          const std::string& commit) = 0;
+    // Asks for another frame, to continue work spread over frames with
+    // nothing else keeping the window redrawing.
+    virtual void OnKeepDrawingRequested() = 0;
   };
 
   CommitHistory(Delegate& delegate,
@@ -73,6 +82,19 @@ class CommitHistory {
 
   // Resets the commit graph so it is rebuilt from scratch on the next frame.
   void ResetGraph();
+
+  // HEAD was reset to listed commit |commit| without reloading the history:
+  // the commits it doesn't reach, which a reload would drop, are drawn
+  // disabled until ClearResetTarget(), which must be called before the
+  // history reloads.
+  void SetResetTarget(std::string commit) {
+    reset_reachability_.SetTarget(std::move(commit));
+  }
+  // Stops drawing commits disabled, and frees the memory used to find them.
+  void ClearResetTarget() { reset_reachability_.Clear(); }
+  // The history was cleared to reload: finds the commits to draw disabled
+  // again, in the new history. Does nothing without a reset target.
+  void RestartResetTarget() { reset_reachability_.Restart(); }
 
   // Adjust selection state when synthetic rows appear or disappear.
   void HandleLocalStatusUpdate(bool has_unstaged, bool has_staged);
@@ -135,6 +157,9 @@ class CommitHistory {
   // Wheel input, in rows, not yet scrolled.
   float wheel_rows_ = 0.0f;
   std::string info_message_;
+
+  // The commits drawn disabled, see SetResetTarget().
+  ResetReachability reset_reachability_;
 
   // A selection history entry. Stored row-independently so entries stay valid
   // when the synthetic (unstaged/staged) rows appear or disappear and shift

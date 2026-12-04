@@ -239,7 +239,12 @@ void GitCmdRunner::Update() {
       }
       if (!started_next) {
         next_args_.clear();
-        cmd_result_callback_(refresh_as_success, is_cancel, refresh_scope_);
+        // A killed reset may not have moved HEAD, so the commits it would
+        // leave aren't known: reload everything.
+        RefreshScope scope = refresh_scope_;
+        if (result.killed && scope == RefreshScope::kReset)
+          scope = RefreshScope::kFull;
+        cmd_result_callback_(refresh_as_success, is_cancel, scope);
       }
     }
   }

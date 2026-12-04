@@ -161,7 +161,8 @@ LabelFrame DrawLabelFrame(ImDrawList* dl,
 // drawn bold. When tags are collapsed and |tooltip_args| is provided, shows a
 // tooltip with the full tag list on hover. When |ctx_args| is provided, labels
 // get context menus, and tags and local branches can be dragged onto another
-// commit to move them.
+// commit to move them. With |disabled| the label text is drawn in the disabled
+// color.
 struct LabelInteraction {
   bool clicked = false;
   bool hovered = false;
@@ -171,6 +172,7 @@ LabelInteraction RenderBranchLabels(
     const std::vector<RefDecorations::BranchInfo>& branches,
     bool is_stash,
     const std::string& head_branch,
+    bool disabled,
     TagTooltipArgs* tooltip_args = nullptr,
     ContextMenuArgs* ctx_args = nullptr) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -188,6 +190,11 @@ LabelInteraction RenderBranchLabels(
     auto [rect_min, rect_max, text_pos] =
         DrawLabelFrame(dl, cursor_screen, name, kind);
     ImGui::SetCursorScreenPos(text_pos);
+    // Pushed around the text only, not the context menus below.
+    if (disabled) {
+      ImGui::PushStyleColor(ImGuiCol_Text,
+                            ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    }
     ImGui::TextUnformatted(name.c_str());
     if (is_head) {
       // Faux bold: render text again with 1px offset.
@@ -195,6 +202,8 @@ LabelInteraction RenderBranchLabels(
       ImGui::SetCursorScreenPos(ImVec2(text_pos.x + 1.0f, text_pos.y));
       ImGui::TextUnformatted(name.c_str());
     }
+    if (disabled)
+      ImGui::PopStyleColor();
 
     if (ctx_args && ref_name) {
       // Interactive item covering the label without affecting the layout.
@@ -307,15 +316,19 @@ CommitHistory::CommitHistory(
       git_log_(git_log),
       ref_decorations_(ref_decorations),
       runner_(runner),
-      context_menu_(runner,
-                    ref_decorations,
-                    std::move(open_in_new_window),
-                    [this](std::string_view title,
-                           std::string message,
-                           std::function<void()> on_confirm) {
-                      delegate_.OnConfirmationRequested(
-                          title, std::move(message), std::move(on_confirm));
-                    }),
+      context_menu_(
+          runner,
+          ref_decorations,
+          std::move(open_in_new_window),
+          [this](std::string_view title,
+                 std::string message,
+                 std::function<void()> on_confirm) {
+            delegate_.OnConfirmationRequested(title, std::move(message),
+                                              std::move(on_confirm));
+          },
+          [this](const std::string& mode, const std::string& commit) {
+            delegate_.OnResetToCommitRequested(mode, commit);
+          }),
       settings_(settings),
       commit_modal_(runner, git_repo) {}
 
@@ -488,15 +501,10 @@ void CommitHistory::MoveRef(bool is_tag,
     runner_.Run({"tag", "-f", name, commit}, RefreshScope::kRefs);
   } else if (name == ref_decorations_.head_branch()) {
     // "git branch -f" refuses to move the checked-out branch. Reset it
-    // instead, keeping local changes; git aborts if they would be lost.
-    // This changes the working tree, so confirm first.
-    std::string msg = "'" + name + "' is the checked-out branch.\n";
-    msg += "Moving it runs: git reset --keep " + commit.substr(0, 10) + "\n\n";
-    msg += "Uncommitted changes are kept; git aborts if they would be ";
-    msg += "overwritten.";
-    delegate_.OnConfirmationRequested(
-        "Move checked-out branch?", std::move(msg),
-        [this, commit] { runner_.Run({"reset", "--keep", commit}); });
+    // instead, keeping local changes; git aborts if they would be lost. Not
+    // confirmed: the history is kept, so dragging the label back to the
+    // commit it came from undoes it.
+    delegate_.OnResetToCommitRequested("--keep", commit);
   } else {
     runner_.Run({"branch", "-f", name, commit}, RefreshScope::kRefs);
   }
@@ -652,6 +660,9 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
       // A new lane cap rebuilds the graph's layout from the first commit.
       graph_.SetMaxLanes(settings_.commit_graph_max_lanes);
       graph_.Update(commit_history);
+      // Finding the commits to draw disabled is spread over frames.
+      if (reset_reachability_.Update(commit_history, !git_log_.busy()))
+        delegate_.OnKeepDrawingRequested();
 
       // GetWindowScrollbarID() can't be used here because BeginTable() pushes
       // an override ID onto the inner window's ID stack, changing the seed used
@@ -1025,6 +1036,9 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
                 ref_decorations_.Find(commit_history[ci].commit);
             CommitSearchRowState search_state = search_row_state(ci);
             bool flagged = search_state == CommitSearchRowState::kMatch;
+            // The text is drawn in the disabled color, the labels' by
+            // RenderBranchLabels() so their context menus aren't.
+            bool unreachable = reset_reachability_.IsUnreachable(ci);
 
             TagTooltipArgs tooltip_args{any_tag_hovered,
                                         tag_tooltip_suppressed_,
@@ -1039,17 +1053,27 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
                   ImVec2(cursor.x + text_offset + 1, cursor.y));
               if (has_labels) {
                 RenderBranchLabels(decoration->tags, decoration->branches,
-                                   decoration->is_stash, head_branch);
+                                   decoration->is_stash, head_branch,
+                                   unreachable);
               }
+              if (unreachable)
+                ImGui::PushStyleColor(
+                    ImGuiCol_Text,
+                    ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
               ImGui::TextUnformatted(commit_history[ci].message[0].c_str());
+              if (unreachable)
+                ImGui::PopStyleColor();
               ImGui::SetCursorScreenPos(
                   ImVec2(cursor.x + text_offset, cursor.y));
             }
             if (has_labels) {
               labels = RenderBranchLabels(
                   decoration->tags, decoration->branches, decoration->is_stash,
-                  head_branch, &tooltip_args, &ctx_args);
+                  head_branch, unreachable, &tooltip_args, &ctx_args);
             }
+            if (unreachable)
+              ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(
+                                                       ImGuiCol_TextDisabled));
             ImGui::TextUnformatted(commit_history[ci].message[0].c_str());
             // The change-based searches check commits in git processes:
             // mark the ones not checked yet and the ones being checked. The
@@ -1077,7 +1101,9 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
             }
 
             // Data columns.  Use total_columns captured before BeginTable
-            // so the loop never exceeds the table's column count.
+            // so the loop never exceeds the table's column count. An
+            // unreachable commit's are drawn in the disabled color pushed
+            // above.
             for (int col = 0;
                  col < total_columns - 1 &&
                  col < static_cast<int>(settings_.table_columns.size());
@@ -1128,6 +1154,8 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
                   break;
               }
             }
+            if (unreachable)
+              ImGui::PopStyleColor();
           }
 
           ImGui::PopID();

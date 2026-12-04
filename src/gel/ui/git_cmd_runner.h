@@ -46,6 +46,11 @@ enum class RefreshScope {
   // deleting or renaming a tag or branch, or moving one that isn't checked
   // out.
   kRefs,
+  // HEAD, with the index and working tree, moved to a listed commit by a
+  // reset. The listed history stays: the commits HEAD no longer reaches are
+  // drawn disabled until the next reload. A killed reset is reported as
+  // kFull, as it may not have moved HEAD.
+  kReset,
 };
 
 // Returns a human-readable name for the given task.

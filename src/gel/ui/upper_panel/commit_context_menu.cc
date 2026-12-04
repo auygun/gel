@@ -74,11 +74,14 @@ CommitContextMenu::CommitContextMenu(
     GitCmdRunner& runner,
     const RefDecorations& ref_decorations,
     std::function<void(const std::string&)> open_in_new_window,
-    ConfirmFn confirm)
+    ConfirmFn confirm,
+    std::function<void(const std::string& mode, const std::string& commit)>
+        reset_to_commit)
     : runner_(runner),
       ref_decorations_(ref_decorations),
       open_in_new_window_(std::move(open_in_new_window)),
-      confirm_(std::move(confirm)) {}
+      confirm_(std::move(confirm)),
+      reset_to_commit_(std::move(reset_to_commit)) {}
 
 bool CommitContextMenu::RenderCommitMenu(const std::string& commit,
                                          const std::string& subject,
@@ -119,11 +122,11 @@ bool CommitContextMenu::RenderCommitMenu(const std::string& commit,
     }
     if (ImGui::BeginMenu("Reset", !runner_.IsCommandBusy())) {
       if (ImGui::MenuItem("Soft"))
-        runner_.Run({"reset", "--soft", commit});
+        reset_to_commit_("--soft", commit);
       if (ImGui::MenuItem("Mixed"))
-        runner_.Run({"reset", "--mixed", commit});
+        reset_to_commit_("--mixed", commit);
       if (ImGui::MenuItem("Hard"))
-        runner_.Run({"reset", "--hard", commit});
+        reset_to_commit_("--hard", commit);
       ImGui::EndMenu();
     }
     // Restore input focus if a submenu stole it.
