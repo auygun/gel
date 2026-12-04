@@ -9,7 +9,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "gel/commands/git_cmd.h"
@@ -19,15 +18,23 @@ class GitRepo;
 enum class GitTask { kNone, kCherryPick, kRevert, kRebase, kMerge };
 enum class TaskState { kIdle, kCmdRunning, kWaitingForUser };
 
-// Prefix byte for informational/status lines in task output (e.g.
-// "Process 1234 started."). Stripped during rendering and drawn in a distinct
-// color.
-constexpr char kInfoLinePrefix = '\x01';
-
-// Prefix byte for progress lines in task output (e.g. "Rebasing (1/3)"),
-// which git terminates with '\r' to overwrite them with the next line. The
-// console replaces a progress line with the next output line.
-constexpr char kProgressLinePrefix = '\x02';
+// A line of output for the console.
+struct ConsoleLine {
+  enum class Type {
+    // Output of a git command.
+    kOutput,
+    // Echo of a git command ("$ git ..."). May span several lines, e.g. with
+    // a commit message.
+    kCommand,
+    // Informational/status line (e.g. "Process 1234 started.").
+    kInfo,
+    // Progress line of a git command (e.g. "Rebasing (1/3)"), which git
+    // terminates with '\r' to overwrite it with the next line.
+    kProgress,
+  };
+  Type type = Type::kOutput;
+  std::string text;
+};
 
 // What a command changes, and so what needs refreshing after it succeeds.
 enum class RefreshScope {
@@ -135,7 +142,8 @@ class GitCmdRunner {
   // In-progress task queries.
   GitTask task() const { return task_; }
   TaskState task_state() const { return task_state_; }
-  std::string& task_output() { return task_output_; }
+  // Lines for the console, consumed by it.
+  std::vector<ConsoleLine>& task_output() { return task_output_; }
 
   // Continue, skip, abort, or quit the current in-progress task.
   void Continue();
@@ -165,7 +173,7 @@ class GitCmdRunner {
 
   GitTask task_ = GitTask::kNone;
   TaskState task_state_ = TaskState::kIdle;
-  std::string task_output_;
+  std::vector<ConsoleLine> task_output_;
   bool show_console_ = false;
   bool kill_pending_ = false;
   int chain_id_ = 0;
@@ -186,7 +194,7 @@ class GitCmdRunner {
   // Logs that the process in the serialized slot ended, and how.
   void AppendEndLine(const GitCmd::Result& result);
   // Appends |text| to task_output_ as an info line.
-  void AppendInfoLine(std::string_view text);
+  void AppendInfoLine(std::string text);
   void AppendOutput();
   void RunFollowUp(const char* flag);
   static GitTask ClassifyCommand(const std::string& cmd_name);

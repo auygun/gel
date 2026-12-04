@@ -5,7 +5,6 @@
 #include "gel/ui/git_cmd_runner.h"
 
 #include <algorithm>
-#include <string_view>
 #include <utility>
 
 #include "gel/git_repo.h"
@@ -112,11 +111,10 @@ void GitCmdRunner::Kill(int chain_id) {
 void GitCmdRunner::PrepareArgs(std::vector<std::string>& args) {
   PrependTopLevel(args);
   // Add command to output for all commands
-  if (!task_output_.empty())
-    task_output_ += '\n';
-  task_output_ += "$ git";
+  std::string echo = "$ git";
   for (auto& arg : args)
-    task_output_ += ' ' + arg;
+    echo += ' ' + arg;
+  task_output_.push_back({ConsoleLine::Type::kCommand, std::move(echo)});
 }
 
 bool GitCmdRunner::StartCmd(std::vector<std::string> args) {
@@ -139,14 +137,11 @@ void GitCmdRunner::AppendEndLine(const GitCmd::Result& result) {
   } else {
     line += " ended abnormally.";
   }
-  AppendInfoLine(line);
+  AppendInfoLine(std::move(line));
 }
 
-void GitCmdRunner::AppendInfoLine(std::string_view text) {
-  if (!task_output_.empty())
-    task_output_ += '\n';
-  task_output_ += kInfoLinePrefix;
-  task_output_ += text;
+void GitCmdRunner::AppendInfoLine(std::string text) {
+  task_output_.push_back({ConsoleLine::Type::kInfo, std::move(text)});
 }
 
 void GitCmdRunner::Spawn(std::vector<std::string> args, bool silent) {
@@ -166,11 +161,9 @@ void GitCmdRunner::AppendOutput() {
   auto output = cmd_.GetOutput();
   for (; output_lines_appended_ < output.size(); ++output_lines_appended_) {
     auto& line = output[output_lines_appended_];
-    if (!task_output_.empty())
-      task_output_ += '\n';
-    if (line.is_progress)
-      task_output_ += kProgressLinePrefix;
-    task_output_ += line.text;
+    task_output_.push_back({line.is_progress ? ConsoleLine::Type::kProgress
+                                             : ConsoleLine::Type::kOutput,
+                            line.text});
   }
 }
 

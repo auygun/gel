@@ -60,15 +60,10 @@ void GitConsoleWindow::AppendLine(std::string text, LineType type) {
   // Output after a progress line overwrites it, like in a terminal. Command
   // and info lines are added below, keeping the last progress of a command.
   if (!lines_.empty() && line_types_.back() == LineType::kProgress &&
-      (type == LineType::kDefault || type == LineType::kProgress)) {
+      (type == LineType::kOutput || type == LineType::kProgress)) {
     lines_.back() = std::move(text);
     line_types_.back() = type;
     return;
-  }
-  // Commands are separated from the output before them by an empty line.
-  if (type == LineType::kCommand && !lines_.empty() && !lines_.back().empty()) {
-    lines_.emplace_back();
-    line_types_.push_back(LineType::kDefault);
   }
   lines_.push_back(std::move(text));
   line_types_.push_back(type);
@@ -90,28 +85,31 @@ void GitConsoleWindow::RebuildLines() {
       AppendLine(
           "You can continue, abort, or resolve conflicts and then continue.",
           LineType::kInfo);
-      AppendLine("", LineType::kDefault);
+      AppendLine("", LineType::kOutput);
     }
     return;
   }
 
-  // Parse only new output since last call.
-  std::string_view rest(output);
-  while (!rest.empty()) {
-    size_t eol = rest.find('\n');
-    std::string_view line = rest.substr(0, eol);
-    rest.remove_prefix(eol == std::string_view::npos ? rest.size() : eol + 1);
-
-    bool is_cmd = line.starts_with("$ ");
-    bool is_info = !is_cmd && line.starts_with(kInfoLinePrefix);
-    bool is_progress = !is_cmd && line.starts_with(kProgressLinePrefix);
-
-    if (is_info || is_progress)
-      line.remove_prefix(1);
-    AppendLine(std::string(line), is_cmd        ? LineType::kCommand
-                                  : is_info     ? LineType::kInfo
-                                  : is_progress ? LineType::kProgress
-                                                : LineType::kDefault);
+  for (auto& line : output) {
+    // Commands are separated from the output before them by an empty line.
+    // Added directly, as AppendLine() would overwrite a progress line with it.
+    if (line.type == LineType::kCommand && !lines_.empty() &&
+        !lines_.back().empty()) {
+      lines_.emplace_back();
+      line_types_.push_back(LineType::kOutput);
+    }
+    // A line given with newlines (e.g. a command with a multi-line commit
+    // message) is shown as several lines of the same type.
+    std::string_view rest(line.text);
+    for (;;) {
+      size_t eol = rest.find('\n');
+      if (eol == std::string_view::npos) {
+        AppendLine(std::string(rest), line.type);
+        break;
+      }
+      AppendLine(std::string(rest.substr(0, eol)), line.type);
+      rest.remove_prefix(eol + 1);
+    }
   }
   output.clear();
 }

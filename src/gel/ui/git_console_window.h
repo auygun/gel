@@ -32,7 +32,7 @@ class GitConsoleWindow : public TextViewer::Delegate {
   bool IsOpen() const { return open_; }
 
  private:
-  enum class LineType { kDefault, kCommand, kInfo, kProgress };
+  using LineType = ConsoleLine::Type;
 
   // TextViewer::Delegate implementation.
   void RenderLine(int line_index, const std::string& line) override;
