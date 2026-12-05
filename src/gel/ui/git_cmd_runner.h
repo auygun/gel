@@ -81,6 +81,8 @@ class GitCmdRunner {
   // Called when the serialized command slot completes. Aborting or quitting a
   // task comes as a success: it may move HEAD (e.g. back to where a rebase
   // started), and the history may have been reloaded since the task started.
+  // So does a killed command, or a failed one that may have done part of its
+  // work, such as a pull whose merge failed after its fetch.
   using CmdResultCallback =
       std::function<void(bool success, RefreshScope scope)>;
   // Called when a git command finishes with an error. Return true if the
@@ -227,6 +229,10 @@ class GitCmdRunner {
   void UpdatePrompts();
   void RunFollowUp(const char* flag);
   static GitTask ClassifyCommand(const std::string& cmd_name);
+  // True if the git subcommand |cmd_name| may change things before failing,
+  // e.g. a pull whose fetch moved remote-tracking branches before its merge
+  // failed.
+  static bool MayFailPartway(const std::string& cmd_name);
 };
 
 #endif  // GEL_UI_GIT_CMD_RUNNER_H

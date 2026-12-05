@@ -60,6 +60,14 @@ GitTask GitCmdRunner::ClassifyCommand(const std::string& cmd_name) {
   return GitTask::kNone;
 }
 
+bool GitCmdRunner::MayFailPartway(const std::string& cmd_name) {
+  // A pull fetches before it merges or rebases. A fetch or push may update
+  // some refs and fail on others, or on one of several remotes. A submodule
+  // update may update some submodules before failing on another.
+  return cmd_name == "pull" || cmd_name == "fetch" || cmd_name == "push" ||
+         cmd_name == "submodule";
+}
+
 bool GitCmdRunner::Run(std::vector<std::string> args,
                        RefreshScope scope,
                        FailureCallback on_failure) {
@@ -286,10 +294,11 @@ void GitCmdRunner::Update() {
         }
       }
 
-      // A killed command may have done part of its work, so it is refreshed
-      // after like a successful one.
-      bool refresh_as_success =
-          result.success || resolved_externally || result.killed;
+      // A killed command, or a failed one that may have done part of its
+      // work, is refreshed after like a successful one.
+      bool refresh_as_success = result.success || resolved_externally ||
+                                result.killed ||
+                                MayFailPartway(cmd_.cmd_name());
       bool started_next = false;
       if (result.success && !next_args_.empty()) {
         std::vector<std::string> args = std::move(next_args_.front());
