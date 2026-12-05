@@ -4,7 +4,10 @@
 
 #include "base/pipe.h"
 
-#if !defined(OS_WIN)
+#if defined(OS_WIN)
+#include <atomic>
+#include <string>
+#else
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -53,6 +56,46 @@ bool Pipe::Create() {
   return true;
 #endif
 }
+
+#if defined(OS_WIN)
+bool Pipe::CreatePtyNamed() {
+  // Unique to this pipe. Git checks only that the name contains "msys-" (or
+  // "cygwin-") and "-pty". The programs git runs (hooks, helpers) inherit
+  // the pipe and may look at its name too, and wrongly taking it for a
+  // terminal could make them write escape sequences or wait for input. Not
+  // starting with "msys-" keeps the stricter checks from matching: Rust's
+  // standard library wants the name to start with it, the MSYS2 runtime (as
+  // in sh.exe running hooks) wants its installation's key after it, and Go's
+  // go-isatty wants the whole MSYS2 format.
+  static std::atomic<unsigned long> counter{0};
+  std::wstring name = L"\\\\.\\pipe\\gel-msys-" +
+                      std::to_wstring(GetCurrentProcessId()) + L"-" +
+                      std::to_wstring(counter.fetch_add(1)) + L"-pty-stderr";
+
+  // Inheritable, like the ends Create() makes. The caller turns inheritance
+  // off for its own end.
+  SECURITY_ATTRIBUTES sa = {};
+  sa.nLength = sizeof(SECURITY_ATTRIBUTES);
+  sa.bInheritHandle = TRUE;
+  // A single instance, opened by us right away, so no other process can
+  // connect to it. Writes wait on a full buffer, so give it room.
+  constexpr DWORD kBufferSize = 65536;
+  handles_[kRead] = CreateNamedPipeW(
+      name.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+      PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT |
+          PIPE_REJECT_REMOTE_CLIENTS,
+      1, kBufferSize, kBufferSize, 0, &sa);
+  if (handles_[kRead] == INVALID_HANDLE_VALUE)
+    return false;
+  handles_[kWrite] = CreateFileW(name.c_str(), GENERIC_WRITE, 0, &sa,
+                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (handles_[kWrite] == INVALID_HANDLE_VALUE) {
+    Close(kRead);
+    return false;
+  }
+  return true;
+}
+#endif
 
 void Pipe::CloseAll() {
   Close(kRead);

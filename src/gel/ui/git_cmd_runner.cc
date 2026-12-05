@@ -41,7 +41,12 @@ GitCmdRunner::GitCmdRunner(GitRepo& git_repo,
       busy_callback_(busy_callback),
       cmd_result_callback_(std::move(cmd_result_callback)),
       error_callback_(std::move(error_callback)),
-      cmd_(std::move(busy_callback)) {}
+      cmd_(std::move(busy_callback)) {
+#if defined(OS_WIN)
+  // Shows git's progress (e.g. "Rebasing (1/3)") as it's printed.
+  cmd_.set_pty_named_stderr(true);
+#endif
+}
 
 GitTask GitCmdRunner::ClassifyCommand(const std::string& cmd_name) {
   if (cmd_name == "cherry-pick")
@@ -122,7 +127,13 @@ void GitCmdRunner::PrepareArgs(std::vector<std::string>& args) {
 
 bool GitCmdRunner::StartCmd(std::vector<std::string> args) {
   // Lets git and ssh ask for passwords and passphrases in the console.
-  cmd_.set_environment(AskpassServer::Get().GetEnvironment());
+  Exec::Environment env = AskpassServer::Get().GetEnvironment();
+#if defined(OS_WIN)
+  // Git takes stderr for a terminal (see the constructor). Keep it from
+  // writing escape sequences to it, such as for clearing a progress line.
+  env.emplace_back("TERM", "dumb");
+#endif
+  cmd_.set_environment(std::move(env));
   if (!cmd_.Run(std::move(args))) {
     AppendInfoLine("Failed to start the process.");
     return false;

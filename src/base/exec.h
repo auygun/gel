@@ -36,10 +36,13 @@ class Exec {
   // Starts |args|, the program and its arguments. The program is searched in
   // PATH unless it has a directory. It runs in |working_dir|, or in the
   // current directory when empty, with |env| added to the environment.
+  // With |pty_named_stderr|, stderr is a pipe that Git for Windows takes for a
+  // terminal (see Pipe::CreatePtyNamed()). Ignored outside Windows.
   bool Start(const std::vector<std::string>& args,
              bool with_stdin = false,
              const std::string& working_dir = {},
-             const Environment& env = {});
+             const Environment& env = {},
+             bool pty_named_stderr = false);
 
   bool Poll();
 

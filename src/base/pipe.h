@@ -22,6 +22,16 @@ class Pipe {
   bool Create();
 
 #if defined(OS_WIN)
+  // Creates the pipe as a named pipe whose name has "msys-" and "-pty" in
+  // it, as the pipes of MSYS2 terminals (mintty) do, though not at the start
+  // (see the definition). Git for Windows takes a stderr with such a name for
+  // a terminal and makes it unbuffered: on a plain pipe, the C runtime holds
+  // stderr back in 4 KB blocks, so progress lines, which git doesn't flush,
+  // come in bursts.
+  bool CreatePtyNamed();
+#endif
+
+#if defined(OS_WIN)
   HANDLE operator[](int which) const { return handles_[which]; }
   operator bool() const {
     return handles_[kRead] != INVALID_HANDLE_VALUE ||

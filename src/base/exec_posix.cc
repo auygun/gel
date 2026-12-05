@@ -49,7 +49,8 @@ std::vector<std::string> BuildEnvironment(const Exec::Environment& env) {
 bool Exec::Start(const std::vector<std::string>& args,
                  bool with_stdin,
                  const std::string& working_dir,
-                 const Environment& env) {
+                 const Environment& env,
+                 bool /*pty_named_stderr*/) {
   DCHECK(status_ == Status::UNINITIALIZED);
 
   // Everything the child needs is allocated before fork(): another thread may
