@@ -41,11 +41,11 @@ MainWindow::MainWindow(GraphicsDelegate& graphics_delegate,
       runner_(
           git_repo_,
           [this](bool b) { on_busy_changed_(b); },
-          [this](bool success, bool is_cancel, RefreshScope scope) {
+          [this](bool success, RefreshScope scope) {
             // Used only once a reset completed, which comes as kReset.
-            if (!success || is_cancel || scope != RefreshScope::kReset)
+            if (!success || scope != RefreshScope::kReset)
               pending_reset_target_.clear();
-            if (!success || is_cancel) {
+            if (!success) {
               toolbar_.UpdateHeadStatus();
               if (!browsing_specific_ref_)
                 git_status_.Run();

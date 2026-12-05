@@ -78,9 +78,11 @@ inline const char* GetTaskName(GitTask task) {
 // and provides Continue/Abort API.
 class GitCmdRunner {
  public:
-  // Called when the serialized command slot completes.
+  // Called when the serialized command slot completes. Aborting or quitting a
+  // task comes as a success: it may move HEAD (e.g. back to where a rebase
+  // started), and the history may have been reloaded since the task started.
   using CmdResultCallback =
-      std::function<void(bool success, bool is_cancel, RefreshScope scope)>;
+      std::function<void(bool success, RefreshScope scope)>;
   // Called when a git command finishes with an error. Return true if the
   // error was handled by the caller (e.g. a follow-up dialog was shown) and
   // the console window should not be opened.

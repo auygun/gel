@@ -287,12 +287,9 @@ void GitCmdRunner::Update() {
       }
 
       // A killed command may have done part of its work, so it is refreshed
-      // after like a successful one. Taken before starting the next command
-      // in the chain, which replaces the name and flags of cmd_.
+      // after like a successful one.
       bool refresh_as_success =
           result.success || resolved_externally || result.killed;
-      bool is_cancel =
-          (cmd_.is_abort() || cmd_.is_quit()) && !resolved_externally;
       bool started_next = false;
       if (result.success && !next_args_.empty()) {
         std::vector<std::string> args = std::move(next_args_.front());
@@ -311,7 +308,7 @@ void GitCmdRunner::Update() {
         RefreshScope scope = refresh_scope_;
         if (result.killed && scope == RefreshScope::kReset)
           scope = RefreshScope::kFull;
-        cmd_result_callback_(refresh_as_success, is_cancel, scope);
+        cmd_result_callback_(refresh_as_success, scope);
       }
     }
   }
@@ -361,7 +358,7 @@ void GitCmdRunner::RunFollowUp(const char* flag) {
     if (prev_task != GitTask::kNone) {
       AppendInfoLine(std::string(GetTaskName(prev_task)) +
                      " already completed (resolved externally).");
-      cmd_result_callback_(true, false, RefreshScope::kFull);
+      cmd_result_callback_(true, RefreshScope::kFull);
     }
     return;
   }

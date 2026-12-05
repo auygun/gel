@@ -15,13 +15,10 @@ GitCmd::~GitCmd() {
 
 bool GitCmd::Run(std::vector<std::string> args) {
   // Skip a leading "-C <path>" global option (prepended by GitCmdRunner)
-  // so the subcommand name and flags are captured from the actual
-  // subcommand.
+  // so the subcommand name is captured from the actual subcommand.
   size_t offset =
       (!args.empty() && args[0] == "-C" && args.size() >= 2) ? 2 : 0;
   cmd_name_ = args.size() > offset ? args[offset] : "";
-  is_abort_ = args.size() > offset + 1 && args[offset + 1] == "--abort";
-  is_quit_ = args.size() > offset + 1 && args[offset + 1] == "--quit";
   run_timer_ = {};
   // Set before the worker can see the new process.
   requested_run_id_.store(++last_run_id_, std::memory_order_relaxed);

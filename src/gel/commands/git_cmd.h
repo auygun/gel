@@ -70,12 +70,6 @@ class GitCmd final : public Git {
   // Returns the subcommand name of the last Run() call (e.g. "cherry-pick").
   const std::string& cmd_name() const { return cmd_name_; }
 
-  // Returns true if the last Run() call was an --abort command.
-  bool is_abort() const { return is_abort_; }
-
-  // Returns true if the last Run() call was a --quit command.
-  bool is_quit() const { return is_quit_; }
-
   // Main thread: true from a successful Run() call until Update() returns true
   // for it. Unlike busy(), stays true until the result has been consumed.
   bool running() const { return running_; }
@@ -85,8 +79,6 @@ class GitCmd final : public Git {
 
  private:
   std::string cmd_name_;
-  bool is_abort_ = false;
-  bool is_quit_ = false;
   base::ElapsedTimer run_timer_;
   // Output lines and the result (pushed once when the command finishes).
   DoubleBuffer<Line, Result> buffers_;
