@@ -218,10 +218,11 @@ void Git::WorkerMain() {
           OnStarted();
           DLOG(0) << "Started - pid: " << curent_proc_.pid();
         } else {
-          // Killed or detached with nothing new to run.
+          // Killed or detached with nothing new to run. A killed process
+          // stays listed until it has exited (see below).
           stdin_open_ = false;
           current_stdin_.clear();
-          if (show_in_toolbar_)
+          if (show_in_toolbar_ && death_row_.empty())
             BusyTracker::Get().Clear(this);
         }
       }
@@ -236,7 +237,7 @@ void Git::WorkerMain() {
           !Poll(curent_proc_)) {
         DLOG(0) << "Terminated - pid: " << curent_proc_.pid();
         curent_proc_ = {};
-        if (show_in_toolbar_)
+        if (show_in_toolbar_ && death_row_.empty())
           BusyTracker::Get().Clear(this);
       }
 
@@ -263,8 +264,11 @@ void Git::WorkerMain() {
     } while (curent_proc_.GetStatus() != Exec::Status::UNINITIALIZED ||
              !death_row_.empty());
     busy_.store(false, std::memory_order_relaxed);
+    // Listed until the killed processes have exited too, as the main thread
+    // may wait for them (see GitCmd::Update()). Clearing the entry wakes the
+    // main loop, so it notices. Also when quitting mid-command.
     if (show_in_toolbar_)
-      BusyTracker::Get().Clear(this);  // Also when quitting mid-command.
+      BusyTracker::Get().Clear(this);
     else
       busy_callback_(false);
   }
