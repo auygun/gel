@@ -194,7 +194,10 @@ The toolbar spans the top of the window and contains the following controls
     tracking it (`git push --set-upstream <remote> HEAD`). Disabled while HEAD
     is detached
   - **Fetch** -- `git fetch`. With more than one remote, a submenu fetches
-    all remotes or a single one
+    all remotes or a single one. In a repository with submodules, the submenu
+    also has **Skip submodules**, which adds `--no-recurse-submodules` so
+    submodules aren't fetched along with the repository. It is remembered
+    across sessions and repositories
   - **Update submodules** -- `git submodule update --init --recursive`
   - **Stash** -- Submenu: **Stash changes** stashes all uncommitted changes,
     including untracked files (`git stash push -u`); **Pop** applies the most

@@ -241,6 +241,9 @@ void PersistentSettings::Load() {
     side_pane_on_right = j["file_list_on_right"].get<bool>();
   if (j.contains("file_list_tree") && j["file_list_tree"].is_boolean())
     file_list_tree = j["file_list_tree"].get<bool>();
+  if (j.contains("fetch_skip_submodules") &&
+      j["fetch_skip_submodules"].is_boolean())
+    fetch_skip_submodules = j["fetch_skip_submodules"].get<bool>();
   if (j.contains("renderer")) {
     if (j["renderer"].is_string()) {
       auto str = j["renderer"].get<std::string>();
@@ -411,6 +414,7 @@ void PersistentSettings::Save() {
   j["side_pane_width"] = side_pane_width;
   j["side_pane_on_right"] = side_pane_on_right;
   j["file_list_tree"] = file_list_tree;
+  j["fetch_skip_submodules"] = fetch_skip_submodules;
   j["display_backend"] = GetDisplayBackendName(display_backend);
   j["search_case_sensitive"] = search_options.case_sensitive;
   j["search_whole_word"] = search_options.whole_word;

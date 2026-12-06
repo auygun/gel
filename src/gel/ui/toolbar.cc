@@ -692,17 +692,44 @@ void Toolbar::RenderRepoMenu(bool& any_toolbar_hovered) {
     ImGui::EndMenu();
   }
 
-  if (remotes_.size() > 1) {
+  // The submenu offers skipping submodules only in a repository with any. The
+  // setting, shared by all repositories, is ignored where it isn't shown.
+  bool has_submodules = !submodules_.empty();
+  if (remotes_.size() > 1 || has_submodules) {
     if (ImGui::BeginMenu("Fetch", !cmd_busy)) {
-      if (ImGui::MenuItem("All remotes"))
-        runner_.Run({"fetch", "--all"}, RefreshScope::kRefs);
-      tooltip("git fetch --all");
-      ImGui::Separator();
-      for (const auto& remote : remotes_) {
-        if (ImGui::MenuItem(remote.c_str()))
-          runner_.Run({"fetch", remote}, RefreshScope::kRefs);
-        std::string cmd = "git fetch " + remote;
+      auto fetch_item = [&](const char* label,
+                            std::initializer_list<std::string> rest) {
+        std::vector<std::string> args = {"fetch"};
+        if (has_submodules && settings_.fetch_skip_submodules)
+          args.emplace_back("--no-recurse-submodules");
+        args.insert(args.end(), rest);
+        if (ImGui::MenuItem(label))
+          runner_.Run(args, RefreshScope::kRefs);
+        std::string cmd = "git";
+        for (const auto& arg : args)
+          cmd += " " + arg;
         tooltip(cmd.c_str());
+      };
+      if (remotes_.size() > 1) {
+        fetch_item("All remotes", {"--all"});
+        ImGui::Separator();
+        for (const auto& remote : remotes_)
+          fetch_item(remote.c_str(), {remote});
+      } else {
+        fetch_item("Fetch", {});
+      }
+      if (has_submodules) {
+        ImGui::Separator();
+        // Toggling keeps the menu open, to fetch right after.
+        ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
+        if (ImGui::MenuItem("Skip submodules", nullptr,
+                            &settings_.fetch_skip_submodules))
+          settings_.Save();
+        ImGui::PopItemFlag();
+        tooltip(
+            "--no-recurse-submodules\n"
+            "Don't fetch submodules, even when the fetched commits change "
+            "them");
       }
       ImGui::EndMenu();
     }
