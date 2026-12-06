@@ -85,6 +85,9 @@ class PersistentSettings {
   bool side_pane_on_right = false;
   // Show the changed files as a directory tree instead of a flat list.
   bool file_list_tree = false;
+  // Fetch with --prune, deleting remote-tracking branches whose branch is
+  // gone from the remote.
+  bool fetch_prune = false;
   // Fetch with --no-recurse-submodules, so submodules aren't fetched along
   // with the repository.
   bool fetch_skip_submodules = false;

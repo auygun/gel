@@ -275,54 +275,60 @@ void RepoMenu::Render(bool& any_toolbar_hovered, bool tooltip_suppressed) {
   const char* fetch_disabled = no_remotes ? kNoRemotesReason
                                : cmd_busy ? kCmdBusyReason
                                           : nullptr;
-  // The submenu offers skipping submodules only in a repository with any. The
-  // setting, shared by all repositories, is ignored where it isn't shown.
   bool has_submodules = !submodules_.empty();
-  if (remotes_.size() > 1 || has_submodules) {
-    bool fetch_open = ImGui::BeginMenu("Fetch", !fetch_disabled);
-    if (fetch_disabled)
-      tooltip(fetch_disabled);
-    if (fetch_open) {
-      auto fetch_item = [&](const char* label,
-                            std::initializer_list<std::string> rest) {
-        std::vector<std::string> args = {"fetch"};
-        if (has_submodules && settings_.fetch_skip_submodules)
-          args.emplace_back("--no-recurse-submodules");
-        args.insert(args.end(), rest);
-        if (ImGui::MenuItem(label))
-          runner_.Run(args, RefreshScope::kRefs);
-        std::string cmd = "git";
-        for (const auto& arg : args)
-          cmd += " " + arg;
-        tooltip(cmd.c_str());
-      };
-      if (remotes_.size() > 1) {
-        fetch_item("All remotes", {"--all"});
-        ImGui::Separator();
-        for (const auto& remote : remotes_)
-          fetch_item(remote.c_str(), {remote});
-      } else {
-        fetch_item("Fetch", {});
-      }
-      if (has_submodules) {
-        ImGui::Separator();
-        // Toggling keeps the menu open, to fetch right after.
-        ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
-        if (ImGui::MenuItem("Skip submodules", nullptr,
-                            &settings_.fetch_skip_submodules))
-          settings_.Save();
-        ImGui::PopItemFlag();
-        tooltip(
-            "--no-recurse-submodules\n"
-            "Don't fetch submodules, even when the fetched commits change "
-            "them");
-      }
-      ImGui::EndMenu();
+  bool fetch_open = ImGui::BeginMenu("Fetch", !fetch_disabled);
+  if (fetch_disabled)
+    tooltip(fetch_disabled);
+  if (fetch_open) {
+    // Skipping submodules is offered only in a repository with any. The
+    // setting, shared by all repositories, is ignored where it isn't shown.
+    bool skip_submodules = has_submodules && settings_.fetch_skip_submodules;
+    auto fetch_item = [&](const char* label,
+                          std::initializer_list<std::string> rest) {
+      std::vector<std::string> args = {"fetch"};
+      if (settings_.fetch_prune)
+        args.emplace_back("--prune");
+      if (skip_submodules)
+        args.emplace_back("--no-recurse-submodules");
+      args.insert(args.end(), rest);
+      if (ImGui::MenuItem(label))
+        runner_.Run(args, RefreshScope::kRefs);
+      std::string cmd = "git";
+      for (const auto& arg : args)
+        cmd += " " + arg;
+      tooltip(cmd.c_str());
+    };
+    if (remotes_.size() > 1) {
+      fetch_item("All remotes", {"--all"});
+      ImGui::Separator();
+      for (const auto& remote : remotes_)
+        fetch_item(remote.c_str(), {remote});
+    } else {
+      fetch_item("Fetch", {});
     }
-  } else {
-    if (ImGui::MenuItem("Fetch", nullptr, false, !fetch_disabled))
-      runner_.Run({"fetch"}, RefreshScope::kRefs);
-    tooltip(fetch_disabled ? fetch_disabled : "git fetch");
+
+    // Options for the fetches above, saved right away. Unchecked, they leave
+    // it to git and its config (fetch.prune, fetch.recurseSubmodules).
+    // Toggling one keeps the menu open, to fetch right after.
+    ImGui::Separator();
+    ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
+    if (ImGui::MenuItem("Prune", nullptr, &settings_.fetch_prune))
+      settings_.Save();
+    tooltip(
+        "--prune\n"
+        "Delete the remote-tracking branches whose branch is gone from the "
+        "remote");
+    if (has_submodules) {
+      if (ImGui::MenuItem("Skip submodules", nullptr,
+                          &settings_.fetch_skip_submodules))
+        settings_.Save();
+      tooltip(
+          "--no-recurse-submodules\n"
+          "Don't fetch submodules, even when the fetched commits change "
+          "them");
+    }
+    ImGui::PopItemFlag();
+    ImGui::EndMenu();
   }
 
   ImGui::Separator();
@@ -330,22 +336,41 @@ void RepoMenu::Render(bool& any_toolbar_hovered, bool tooltip_suppressed) {
   if (busy)
     tooltip(busy_reason.c_str());
   if (stash_open) {
-    // Both change the working tree and refs/stash, so refresh fully.
+    // Stashing and popping change the working tree and refs/stash, so
+    // refresh fully.
     if (ImGui::MenuItem("Stash changes"))
       runner_.Run({"stash", "push", "-u"});
     tooltip("git stash push -u");
     bool has_stash = ref_decorations_.has_stash();
+    // Applying changes only the working tree and index.
+    if (ImGui::MenuItem("Apply", nullptr, false, has_stash))
+      runner_.Run({"stash", "apply"}, RefreshScope::kLocal);
+    tooltip(has_stash
+                ? "git stash apply\nApplies the most recent stash and keeps it"
+                : "No stash to apply");
     if (ImGui::MenuItem("Pop", nullptr, false, has_stash))
       runner_.Run({"stash", "pop"});
-    tooltip(has_stash ? "git stash pop" : "No stash to pop");
+    tooltip(has_stash ? "git stash pop\nApplies the most recent stash and "
+                        "deletes it, unless applying it conflicts"
+                      : "No stash to pop");
     ImGui::Separator();
+    // Dropping and clearing change only refs/stash.
+    if (ImGui::MenuItem("Drop...", nullptr, false, has_stash)) {
+      delegate_.OnConfirmationRequested(
+          "Drop Stash?",
+          "Delete the most recent stash?\n\nThis cannot be undone.",
+          [this]() { runner_.Run({"stash", "drop"}, RefreshScope::kRefs); });
+    }
+    tooltip(has_stash ? "git stash drop\nDeletes the most recent stash"
+                      : "No stash to drop");
     if (ImGui::MenuItem("Clear...", nullptr, false, has_stash)) {
       delegate_.OnConfirmationRequested(
           "Clear Stash?",
           "Delete all stashed changes?\n\nThis cannot be undone.",
           [this]() { runner_.Run({"stash", "clear"}, RefreshScope::kRefs); });
     }
-    tooltip(has_stash ? "git stash clear" : "No stash to clear");
+    tooltip(has_stash ? "git stash clear\nDeletes all stashes"
+                      : "No stash to clear");
     ImGui::EndMenu();
   }
 

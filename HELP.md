@@ -195,16 +195,22 @@ The toolbar spans the top of the window and contains the following controls
     instead, pushing to a branch of the same name on the chosen one and
     tracking it (`git push --set-upstream <remote> HEAD`). Disabled while HEAD
     is detached, or when there are no remotes
-  - **Fetch** -- `git fetch`. With more than one remote, a submenu fetches
-    all remotes or a single one. In a repository with submodules, the submenu
-    also has **Skip submodules**, which adds `--no-recurse-submodules` so
-    submodules aren't fetched along with the repository. It is remembered
-    across sessions and repositories. Disabled when there are no remotes
+  - **Fetch** -- Submenu: `git fetch`, or with more than one remote, all
+    remotes (`git fetch --all`) or a single one. Below them, options for these
+    fetches, remembered across sessions and repositories: **Prune** adds
+    `--prune`, deleting the remote-tracking branches whose branch is gone from
+    the remote; **Skip submodules**, shown only in a repository with
+    submodules, adds `--no-recurse-submodules`, so submodules aren't fetched
+    along with the repository. Unchecked, they leave it to git and its config
+    (`fetch.prune`, `fetch.recurseSubmodules`). Disabled when there are no
+    remotes
   - **Stash** -- Submenu: **Stash changes** stashes all uncommitted changes,
-    including untracked files (`git stash push -u`); **Pop** applies the most
-    recent stash and drops it (`git stash pop`); **Clear...** deletes all
-    stashes after confirmation (`git stash clear`). Pop and Clear are disabled
-    when there is no stash
+    including untracked files (`git stash push -u`); **Apply** applies the
+    most recent stash and keeps it (`git stash apply`); **Pop** applies it and
+    deletes it (`git stash pop`), unless applying it conflicts;
+    **Drop...** deletes the most recent stash (`git stash drop`) and
+    **Clear...** deletes all stashes (`git stash clear`), both after
+    confirmation. All but Stash changes are disabled when there is no stash
   - **Submodules** -- Shown only in a repository with submodules. **Update
     all** checks out the submodules and moves them to the commits the
     repository records (`git submodule update --init --recursive`). Below it,
