@@ -175,6 +175,8 @@ executable("gel") {
     "ui/overlay_toolbar.h",
     "ui/popup_modal.cc",
     "ui/popup_modal.h",
+    "ui/repo_menu.cc",
+    "ui/repo_menu.h",
     "ui/settings_modal.cc",
     "ui/settings_modal.h",
     "ui/style.cc",

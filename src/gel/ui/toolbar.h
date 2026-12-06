@@ -6,8 +6,6 @@
 #define GEL_UI_TOOLBAR_H
 
 #include <filesystem>
-#include <functional>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,6 +13,7 @@
 #include "gel/persistent_settings.h"
 #include "gel/ui/commit_search_mode.h"
 #include "gel/ui/modules/search_bar.h"
+#include "gel/ui/repo_menu.h"
 #include "gel/ui/upper_panel/commit_context_menu.h"
 #include "third_party/imgui/imgui/imgui.h"
 
@@ -26,9 +25,8 @@ class RefDecorations;
 // Toolbar rendered at the top of the main window.
 class Toolbar {
  public:
-  class Delegate {
+  class Delegate : public RepoMenu::Delegate {
    public:
-    virtual ~Delegate() = default;
     virtual void SelectCommitByHash(std::string_view query) = 0;
     virtual int GetTotalRowCount() const = 0;
     virtual int GetSelectedRowIndex() const = 0;
@@ -44,14 +42,7 @@ class Toolbar {
     virtual void OnLowerViewRequested(LowerView view) = 0;
     virtual LowerView GetLowerView() const = 0;
     virtual void OnBranchSwitchRequested(const std::string& branch) = 0;
-    // See FileList::Delegate.
-    virtual bool IsSubmoduleCheckedOut(const std::string& path) const = 0;
-    virtual void OnOpenSubmoduleRequested(const std::string& path) = 0;
     virtual void OnConsoleWindowRequested() = 0;
-    // Asks the user to confirm |message| before running |on_confirm|.
-    virtual void OnConfirmationRequested(std::string_view title,
-                                         std::string message,
-                                         std::function<void()> on_confirm) = 0;
     // Asks for another frame, for a transient message with nothing else
     // keeping the window redrawing.
     virtual void OnKeepDrawingRequested() = 0;
@@ -90,15 +81,6 @@ class Toolbar {
   void UpdateHeadStatus();
 
  private:
-  // The menu of repository-wide commands (pull, fetch, ...) behind the
-  // hamburger button at the right end of the toolbar.
-  void RenderRepoMenu(bool& any_toolbar_hovered);
-  // The repository menu's submenu of submodules: updating them all, and each
-  // opening it in a new window. |tooltip| shows a tooltip for the last item.
-  // |update_disabled|, if set, is why updating is disabled.
-  void RenderSubmodulesMenu(const std::function<void(const char*)>& tooltip,
-                            const char* update_disabled);
-
   Delegate& delegate_;
   GitCmdRunner& runner_;
   GitRepo& git_repo_;
@@ -132,18 +114,7 @@ class Toolbar {
   std::vector<std::string> local_branches_;
   BranchMenuInputs branch_inputs_;
   std::filesystem::path common_git_dir_;
-  // Names of the remotes, as listed by "git remote", for the fetch menu.
-  std::vector<std::string> remotes_;
-  // Set once "git remote" has listed |remotes_|.
-  bool remotes_known_ = false;
-  // Whether the checked-out branch has an upstream to pull from, i.e.
-  // branch.<name>.merge is set. Assumed until queried.
-  bool head_has_upstream_ = true;
-  // Paths of the submodules relative to the top level, as listed in
-  // .gitmodules, sorted.
-  std::vector<std::string> submodules_;
-  // Dropped by replies of background queries outliving this object.
-  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+  RepoMenu repo_menu_;
 };
 
 #endif  // GEL_UI_TOOLBAR_H

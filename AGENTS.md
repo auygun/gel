@@ -66,7 +66,7 @@ clang-tidy -p out/release <files>
 - `upper_panel/` — CommitHistory (table + graph), CommitContextMenu, CommitGraph
 - `lower_panel/` — CommitDiff (file list + diff viewer), CommitSize (file tree + charts), BlameLookup
 - `modules/` — Reusable components: TextViewer (scrollable text with selection/search), MarkdownRenderer
-- Top-level `ui/` — Toolbar, SettingsModal, HelpModal, GitOperationWindow, DirectoryBrowser, PopupModal, Style
+- Top-level `ui/` — Toolbar, RepoMenu (the toolbar's hamburger menu), SettingsModal, HelpModal, GitOperationWindow, DirectoryBrowser, PopupModal, Style
 
 **Kaliber** (`third_party/kaliber/`) — Engine framework providing Platform abstraction, Renderer (Vulkan/OpenGL), ImGui backend integration, TaskRunner/ThreadPool, and utility types (Timer). See README file for details: `src/third_party/kaliber/README.md`.
 
