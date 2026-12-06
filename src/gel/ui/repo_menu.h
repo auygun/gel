@@ -43,8 +43,7 @@ class RepoMenu {
   void Render(bool& any_toolbar_hovered, bool tooltip_suppressed);
 
   // Sets the checked-out branch, or the commit when |head_detached|, and
-  // re-queries the remotes, the submodules and the branch's upstream in the
-  // background.
+  // re-queries the submodules and the branch's upstream in the background.
   void SetHead(const std::string& head_label, bool head_detached);
 
  private:
@@ -62,10 +61,6 @@ class RepoMenu {
 
   std::string head_label_;
   bool head_detached_ = false;
-  // Names of the remotes, as listed by "git remote".
-  std::vector<std::string> remotes_;
-  // Set once "git remote" has listed |remotes_|.
-  bool remotes_known_ = false;
   // Whether the checked-out branch has an upstream to pull from, i.e.
   // branch.<name>.merge is set. Assumed until queried.
   bool head_has_upstream_ = true;

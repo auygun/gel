@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -43,7 +44,7 @@ class RefDecorations {
   RefDecorations(RefDecorations const&) = delete;
   RefDecorations& operator=(RefDecorations const&) = delete;
 
-  // Starts reloading the refs.
+  // Starts reloading the refs and the remotes.
   void Run();
 
   // Main thread: merges new data from the background workers.
@@ -58,6 +59,11 @@ class RefDecorations {
   // The remote-tracking branch local branch |branch| tracks, e.g.
   // "origin/main". Empty if it has none or it doesn't exist.
   const std::string& GetUpstream(const std::string& branch) const;
+
+  // Names of the remotes, as listed by "git remote".
+  const std::vector<std::string>& remotes() const { return remotes_; }
+  // Set once "git remote" has listed |remotes()|.
+  bool remotes_known() const { return remotes_known_; }
 
   // True when there is a stash, i.e. "refs/stash" exists.
   bool has_stash() const { return refs_.contains({Ref::Kind::kStash, {}}); }
@@ -126,6 +132,11 @@ class RefDecorations {
 
   // See ConsumeChangedObjects().
   std::vector<std::string> changed_objects_;
+
+  std::vector<std::string> remotes_;
+  bool remotes_known_ = false;
+  // Dropped by replies of the remotes query outliving this object.
+  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 
   void ApplyRef(const Ref& ref);
   void OnRunComplete();

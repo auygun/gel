@@ -59,37 +59,8 @@ void RepoMenu::SetHead(const std::string& head_label, bool head_detached) {
   head_label_ = head_label;
   head_detached_ = head_detached;
 
-  // List the remotes and the submodules. "git remote" also sees remotes from
-  // included config files, unlike reading the config here.
   std::filesystem::path toplevel = git_repo_.toplevel();
   std::weak_ptr<bool> alive = alive_;
-  base::ThreadPool::Get().PostTaskAndReplyWithResult<std::vector<std::string>>(
-      HERE,
-      [toplevel]() -> std::vector<std::string> {
-        std::vector<std::string> remotes;
-        std::optional<std::string> out = RunGit(toplevel, {"remote"});
-        if (!out)
-          return {};
-        size_t pos = 0;
-        while (pos < out->size()) {
-          size_t nl = out->find('\n', pos);
-          if (nl == std::string::npos)
-            nl = out->size();
-          std::string name = out->substr(pos, nl - pos);
-          while (!name.empty() && name.back() == '\r')
-            name.pop_back();
-          if (!name.empty())
-            remotes.push_back(std::move(name));
-          pos = nl + 1;
-        }
-        return remotes;
-      },
-      [this, alive](std::vector<std::string> remotes) {
-        if (alive.expired())
-          return;
-        remotes_ = std::move(remotes);
-        remotes_known_ = true;
-      });
   // Whether the checked-out branch has an upstream to pull from. "git pull"
   // needs branch.<name>.merge, which may name a local branch as well as a
   // remote one, so the remote-tracking branches don't tell.
@@ -108,6 +79,7 @@ void RepoMenu::SetHead(const std::string& head_label, bool head_detached) {
             head_has_upstream_ = has_upstream;
         });
   }
+  // List the submodules.
   base::ThreadPool::Get().PostTaskAndReplyWithResult<std::vector<std::string>>(
       HERE,
       [toplevel]() -> std::vector<std::string> {
@@ -181,8 +153,9 @@ void RepoMenu::Render(bool& any_toolbar_hovered, bool tooltip_suppressed) {
     busy_reason = "A " + task +
                   " is in progress: continue or abort it in the console (F7)";
   }
+  const std::vector<std::string>& remotes = ref_decorations_.remotes();
   // Known once "git remote" has listed them, so nothing is disabled before.
-  bool no_remotes = remotes_known_ && remotes_.empty();
+  bool no_remotes = ref_decorations_.remotes_known() && remotes.empty();
   constexpr const char* kNoRemotesReason = "No remotes";
 
   // Lasting reasons come before the command or task, which will end.
@@ -252,9 +225,9 @@ void RepoMenu::Render(bool& any_toolbar_hovered, bool tooltip_suppressed) {
     } else {
       // Without an upstream, a plain push fails. Push to a branch of the same
       // name on the chosen remote, and make that the upstream.
-      if (remotes_.empty())
+      if (remotes.empty())
         ImGui::TextDisabled("No remotes");
-      for (const auto& remote : remotes_) {
+      for (const auto& remote : remotes) {
         std::string label = "To " + remote;
         if (ImGui::MenuItem(label.c_str()))
           runner_.Run({"push", "--set-upstream", remote, "HEAD"},
@@ -298,10 +271,10 @@ void RepoMenu::Render(bool& any_toolbar_hovered, bool tooltip_suppressed) {
         cmd += " " + arg;
       tooltip(cmd.c_str());
     };
-    if (remotes_.size() > 1) {
+    if (remotes.size() > 1) {
       fetch_item("All remotes", {"--all"});
       ImGui::Separator();
-      for (const auto& remote : remotes_)
+      for (const auto& remote : remotes)
         fetch_item(remote.c_str(), {remote});
     } else {
       fetch_item("Fetch", {});

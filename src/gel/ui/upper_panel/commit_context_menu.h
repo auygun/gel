@@ -19,11 +19,12 @@ using ConfirmFn = std::function<void(std::string_view title,
                                      std::string message,
                                      std::function<void()> on_confirm)>;
 
-// Renders the standard set of tag context menu items (checkout, reset, copy,
-// open in new window, create, delete). Used by both single and collapsed tag
-// menus.
+// Renders the standard set of tag context menu items (checkout, reset, push,
+// copy, open in new window, create, delete). Used by both single and collapsed
+// tag menus.
 void RenderTagMenuItems(
     GitCmdRunner& runner,
+    const RefDecorations& ref_decorations,
     const std::string& tag_name,
     const std::string& commit,
     char* create_buf,

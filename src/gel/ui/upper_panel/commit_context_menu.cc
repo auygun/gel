@@ -180,6 +180,7 @@ bool CommitContextMenu::RenderCommitMenu(const std::string& commit,
 
 void RenderTagMenuItems(
     GitCmdRunner& runner,
+    const RefDecorations& ref_decorations,
     const std::string& tag_name,
     const std::string& commit,
     char* create_buf,
@@ -201,6 +202,19 @@ void RenderTagMenuItems(
       runner.Run({"reset", "--mixed", tag_name});
     if (ImGui::MenuItem("Hard"))
       runner.Run({"reset", "--hard", tag_name});
+    ImGui::EndMenu();
+  }
+  // Known once "git remote" has listed them, so nothing is disabled before.
+  bool no_remotes =
+      ref_decorations.remotes_known() && ref_decorations.remotes().empty();
+  if (ImGui::BeginMenu("Push", !no_remotes && !runner.IsCommandBusy())) {
+    for (const auto& remote : ref_decorations.remotes()) {
+      // The full ref name keeps a branch of the same name from being pushed
+      // instead.
+      if (ImGui::MenuItem(("To " + remote).c_str()))
+        runner.Run({"push", remote, "refs/tags/" + tag_name},
+                   RefreshScope::kRefs);
+    }
     ImGui::EndMenu();
   }
   if (saved_active != 0 && g.ActiveId != saved_active &&
@@ -255,9 +269,9 @@ void CommitContextMenu::RenderTagMenu(int index,
                          ImGuiInputFlags_LockThisFrame);
       ImGui::CloseCurrentPopup();
     }
-    RenderTagMenuItems(runner_, tag_name, commit, tag_create_input_,
-                       sizeof(tag_create_input_), open_in_new_window_,
-                       confirm_);
+    RenderTagMenuItems(runner_, ref_decorations_, tag_name, commit,
+                       tag_create_input_, sizeof(tag_create_input_),
+                       open_in_new_window_, confirm_);
     ImGui::EndPopup();
   }
   ImGui::PopStyleVar(2);
@@ -278,9 +292,9 @@ void CommitContextMenu::RenderCollapsedTagMenu(
     }
     for (const auto& tag_name : tags) {
       if (ImGui::BeginMenu(tag_name.c_str())) {
-        RenderTagMenuItems(runner_, tag_name, commit, tag_create_input_,
-                           sizeof(tag_create_input_), open_in_new_window_,
-                           confirm_);
+        RenderTagMenuItems(runner_, ref_decorations_, tag_name, commit,
+                           tag_create_input_, sizeof(tag_create_input_),
+                           open_in_new_window_, confirm_);
         ImGui::EndMenu();
       }
     }

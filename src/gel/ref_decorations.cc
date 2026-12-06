@@ -6,6 +6,40 @@
 
 #include <algorithm>
 
+#include "base/exec.h"
+#include "third_party/kaliber/base/thread_pool.h"
+
+namespace {
+
+// Lists the remotes with "git remote", which also sees remotes from included
+// config files. Blocks: for background threads.
+std::vector<std::string> ListRemotes() {
+  Exec exec;
+  if (!exec.Start({"git", "remote"}))
+    return {};
+  while (exec.Poll()) {
+  }
+  if (exec.GetStatus() != Exec::Status::EXITED || exec.GetResult() != 0)
+    return {};
+  const std::string& out = exec.GetOut();
+  std::vector<std::string> remotes;
+  size_t pos = 0;
+  while (pos < out.size()) {
+    size_t nl = out.find('\n', pos);
+    if (nl == std::string::npos)
+      nl = out.size();
+    std::string name = out.substr(pos, nl - pos);
+    while (!name.empty() && name.back() == '\r')
+      name.pop_back();
+    if (!name.empty())
+      remotes.push_back(std::move(name));
+    pos = nl + 1;
+  }
+  return remotes;
+}
+
+}  // namespace
+
 RefDecorations::RefDecorations(std::function<void(bool)> busy_callback)
     : git_refs_(busy_callback), git_peel_tags_(busy_callback) {}
 
@@ -13,6 +47,14 @@ RefDecorations::~RefDecorations() = default;
 
 void RefDecorations::Run() {
   git_refs_.Run();
+  std::weak_ptr<bool> alive = alive_;
+  base::ThreadPool::Get().PostTaskAndReplyWithResult<std::vector<std::string>>(
+      HERE, ListRemotes, [this, alive](std::vector<std::string> remotes) {
+        if (alive.expired())
+          return;
+        remotes_ = std::move(remotes);
+        remotes_known_ = true;
+      });
 }
 
 void RefDecorations::Update() {

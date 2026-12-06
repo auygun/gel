@@ -409,6 +409,8 @@ Right-click a tag label to access:
 
 - **Checkout (detached)** -- Check out the tag in detached HEAD state.
 - **Reset** -- Reset the current branch (Soft, Mixed, or Hard).
+- **Push** -- Push the tag to the chosen remote
+  (`git push <remote> refs/tags/<tag>`). Disabled when there are no remotes.
 - **Copy tag name** -- Copy the tag name to the clipboard.
 - **Open in new window** -- Open a new Gel instance at that tag.
 - **Create tag** -- Create a new tag at the same commit (inline input field).
