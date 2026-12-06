@@ -379,13 +379,20 @@ void TextViewer::Update(float width,
       scroll_exact_target_ = max_scroll_exact;
     }
 
-    // Compensate for float precision loss in Scroll.y.
-    float scroll_correction = 0;
+    // Compensate for float precision loss in Scroll.y. The exact target can
+    // be fractional (a fractional wheel delta, or a bottom offset derived from
+    // a fractional view height), so snap the resulting content start to a
+    // whole pixel. Otherwise the clipper seeks the first line to a fractional
+    // y while ItemSize() truncates the position of every line after it, and
+    // the first two lines overlap by a sub-pixel, which shows as a thin line
+    // across semi-transparent row backgrounds.
     if (scroll_exact_target_ >= 0) {
+      ImGuiWindow* win = ImGui::GetCurrentWindow();
+      double start = static_cast<double>(win->DC.CursorStartPos.y) +
+                     static_cast<double>(win->DC.CursorStartPosLossyness.y);
       double error = static_cast<double>(scroll_y) - scroll_exact_target_;
-      scroll_correction = static_cast<float>(error);
-      ImGui::GetCurrentWindow()->DC.CursorStartPosLossyness.y +=
-          scroll_correction;
+      double snapped = std::round(start + error);
+      win->DC.CursorStartPosLossyness.y += static_cast<float>(snapped - start);
     }
 
     // Handle mouse wheel with double precision for large content.
