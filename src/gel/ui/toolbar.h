@@ -93,9 +93,11 @@ class Toolbar {
   // The menu of repository-wide commands (pull, fetch, ...) behind the
   // hamburger button at the right end of the toolbar.
   void RenderRepoMenu(bool& any_toolbar_hovered);
-  // The repository menu's submenu of submodules, each opening it in a new
-  // window. |tooltip| shows a tooltip for the last item.
-  void RenderSubmodulesMenu(const std::function<void(const char*)>& tooltip);
+  // The repository menu's submenu of submodules: updating them all, and each
+  // opening it in a new window. |tooltip| shows a tooltip for the last item.
+  // |update_disabled|, if set, is why updating is disabled.
+  void RenderSubmodulesMenu(const std::function<void(const char*)>& tooltip,
+                            const char* update_disabled);
 
   Delegate& delegate_;
   GitCmdRunner& runner_;
@@ -132,6 +134,11 @@ class Toolbar {
   std::filesystem::path common_git_dir_;
   // Names of the remotes, as listed by "git remote", for the fetch menu.
   std::vector<std::string> remotes_;
+  // Set once "git remote" has listed |remotes_|.
+  bool remotes_known_ = false;
+  // Whether the checked-out branch has an upstream to pull from, i.e.
+  // branch.<name>.merge is set. Assumed until queried.
+  bool head_has_upstream_ = true;
   // Paths of the submodules relative to the top level, as listed in
   // .gitmodules, sorted.
   std::vector<std::string> submodules_;

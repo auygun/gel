@@ -183,35 +183,38 @@ The toolbar spans the top of the window and contains the following controls
   delete, or open in a new window, plus a submenu for the remote branch each
   one tracks
 - **Repository menu** -- Hamburger button at the far right, after the branch
-  name, with repository-wide commands:
+  name, with repository-wide commands. Hover over a disabled command to see
+  why it is disabled, e.g. a command still running, a rebase in progress, or
+  no remotes:
   - **Pull** -- Submenu of pull modes: `git pull`, `git pull --rebase` or
     `git pull --ff-only`. A pull stopped by conflicts leaves a merge or
     rebase in progress, continued or aborted from the console. Disabled
-    while HEAD is detached
+    while HEAD is detached, or when the branch has no upstream to pull from
   - **Push** -- Submenu: `git push`, or `git push --force-with-lease` after
     confirmation. For a branch without an upstream, it lists the remotes
     instead, pushing to a branch of the same name on the chosen one and
     tracking it (`git push --set-upstream <remote> HEAD`). Disabled while HEAD
-    is detached
+    is detached, or when there are no remotes
   - **Fetch** -- `git fetch`. With more than one remote, a submenu fetches
     all remotes or a single one. In a repository with submodules, the submenu
     also has **Skip submodules**, which adds `--no-recurse-submodules` so
     submodules aren't fetched along with the repository. It is remembered
-    across sessions and repositories
-  - **Update submodules** -- `git submodule update --init --recursive`
+    across sessions and repositories. Disabled when there are no remotes
   - **Stash** -- Submenu: **Stash changes** stashes all uncommitted changes,
     including untracked files (`git stash push -u`); **Pop** applies the most
     recent stash and drops it (`git stash pop`); **Clear...** deletes all
     stashes after confirmation (`git stash clear`). Pop and Clear are disabled
     when there is no stash
+  - **Submodules** -- Shown only in a repository with submodules. **Update
+    all** checks out the submodules and moves them to the commits the
+    repository records (`git submodule update --init --recursive`). Below it,
+    the submodules listed in `.gitmodules`: click one to open it in a new Gel
+    window. A submodule not checked out yet is disabled until Update all
+    checks it out
   - **Purge...** -- After confirmation, discards all uncommitted changes and
     deletes all untracked and ignored files in the repository and its
     submodules (`git reset --hard`, `git clean -dffx`, and the same in every
     submodule through `git submodule foreach --recursive`)
-  - **Submodules** -- Submenu of the submodules listed in `.gitmodules`.
-    Click one to open it in a new Gel window. Shown only in a repository with
-    submodules. A submodule not checked out yet is disabled until Update
-    submodules checks it out
 
 ### Commit Hash Field
 
@@ -568,7 +571,7 @@ Right-click a file entry to access:
   multiple files are selected, copies all paths joined by spaces.
 - **Open in new window** -- For a submodule, opens its repository in a new
   Gel window. Disabled while the submodule is not checked out (see
-  [Update submodules](#toolbar)) and for multi-file selections.
+  Submodules > [Update all](#toolbar)) and for multi-file selections.
 
 Additional items appear for unstaged and staged changes:
 
