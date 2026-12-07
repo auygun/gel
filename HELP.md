@@ -217,6 +217,12 @@ The toolbar spans the top of the window and contains the following controls
     the submodules listed in `.gitmodules`: click one to open it in a new Gel
     window. A submodule not checked out yet is disabled until Update all
     checks it out
+  - **Garbage collect** -- Submenu: **Collect** packs the objects and refs
+    and deletes the unreachable objects older than two weeks (`git gc`);
+    **Prune now...** deletes all unreachable objects right away, after
+    confirmation (`git gc --prune=now`), so commits that no branch, tag or
+    reflog reaches, e.g. of a dropped stash, can no longer be recovered.
+    Disabled while a git command is running
   - **Purge...** -- After confirmation, discards all uncommitted changes and
     deletes all untracked and ignored files in the repository and its
     submodules (`git reset --hard`, `git clean -dffx`, and the same in every

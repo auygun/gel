@@ -355,6 +355,36 @@ void RepoMenu::Render(bool& any_toolbar_hovered, bool tooltip_suppressed) {
     }
   }
 
+  // Housekeeping changes no commit, ref or file, only how the objects and
+  // refs are stored, so it can run during a cherry-pick, rebase, etc.
+  ImGui::Separator();
+  bool gc_open = ImGui::BeginMenu("Garbage collect", !cmd_busy);
+  if (cmd_busy)
+    tooltip(kCmdBusyReason);
+  if (gc_open) {
+    if (ImGui::MenuItem("Collect"))
+      runner_.Run({"gc"}, RefreshScope::kRefs);
+    tooltip(
+        "git gc\n"
+        "Packs the objects and refs, and deletes the unreachable objects "
+        "older than two weeks");
+    if (ImGui::MenuItem("Prune now...")) {
+      delegate_.OnConfirmationRequested(
+          "Prune Now?",
+          "Collect garbage and delete all unreachable objects right away?\n\n"
+          "Commits no branch, tag or reflog reaches, e.g. of a dropped "
+          "stash, can no longer be recovered. Don't run it while other git "
+          "commands are running in this repository.",
+          [this]() {
+            runner_.Run({"gc", "--prune=now"}, RefreshScope::kRefs);
+          });
+    }
+    tooltip(
+        "git gc --prune=now\n"
+        "Packs the objects and refs, and deletes all unreachable objects");
+    ImGui::EndMenu();
+  }
+
   // The most destructive command, last and apart from the others.
   ImGui::Separator();
   if (ImGui::MenuItem("Purge...", nullptr, false, !busy)) {
