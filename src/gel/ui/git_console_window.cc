@@ -8,6 +8,7 @@
 #include <cstring>
 #include <string_view>
 
+#include "gel/ui/modules/links.h"
 #include "gel/ui/style.h"
 #include "gel/ui/utils.h"
 #include "third_party/imgui/imgui/imgui.h"
@@ -49,8 +50,34 @@ void GitConsoleWindow::RenderLine(int line_index, const std::string& line) {
       color = ResolveColor(ColorId::kCyan);
   }
   ImGui::PushStyleColor(ImGuiCol_Text, color);
-  ImGui::TextUnformatted(line.c_str(), line.c_str() + line.size());
+  RenderTextWithLinks(line, FindUrls(line));
   ImGui::PopStyleColor();
+}
+
+bool GitConsoleWindow::OnCtrlClick(int line_index, int char_offset) {
+  if (line_index < 0 || line_index >= static_cast<int>(lines_.size()))
+    return false;
+  auto url = FindUrlAt(lines_[line_index], char_offset);
+  if (!url)
+    return false;
+  OpenUrl(*url);
+  return true;
+}
+
+void GitConsoleWindow::OnRightClick(int line_index, int char_offset) {
+  ctx_menu_url_.reset();
+  if (line_index >= 0 && line_index < static_cast<int>(lines_.size()))
+    ctx_menu_url_ = FindUrlAt(lines_[line_index], char_offset);
+}
+
+void GitConsoleWindow::OnContextMenu(int line_index) {
+  if (!ctx_menu_url_)
+    return;
+  ImGui::Separator();
+  if (ImGui::MenuItem("Open link in browser"))
+    OpenUrl(*ctx_menu_url_);
+  if (ImGui::MenuItem("Copy link URL"))
+    ImGui::SetClipboardText(ctx_menu_url_->c_str());
 }
 
 void GitConsoleWindow::OnSearchInput(char* buf, size_t buf_size) {

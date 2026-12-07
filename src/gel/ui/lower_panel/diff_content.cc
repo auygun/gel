@@ -16,6 +16,7 @@
 
 #include "gel/commands/git_diff.h"
 #include "gel/persistent_settings.h"
+#include "gel/ui/modules/links.h"
 #include "gel/ui/style.h"
 #include "gel/ui/syntax_highlight.h"
 #include "gel/ui/utils.h"
@@ -70,69 +71,6 @@ struct LinkSpan {
   LinkType type;
 };
 
-std::vector<LinkSpan> FindUrls(const std::string& line) {
-  std::vector<LinkSpan> urls;
-  size_t pos = 0;
-  while (pos < line.size()) {
-    size_t http_pos = line.find("http://", pos);
-    size_t https_pos = line.find("https://", pos);
-    size_t found;
-    if (http_pos != std::string::npos && https_pos != std::string::npos)
-      found = std::min(http_pos, https_pos);
-    else if (http_pos != std::string::npos)
-      found = http_pos;
-    else if (https_pos != std::string::npos)
-      found = https_pos;
-    else
-      break;
-
-    size_t end = found;
-    while (end < line.size()) {
-      unsigned char c = static_cast<unsigned char>(line[end]);
-      if (std::isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~' ||
-          c == ':' || c == '/' || c == '?' || c == '#' || c == '[' ||
-          c == ']' || c == '@' || c == '!' || c == '$' || c == '&' ||
-          c == '\'' || c == '(' || c == ')' || c == '*' || c == '+' ||
-          c == ',' || c == ';' || c == '%' || c == '=') {
-        end++;
-      } else {
-        break;
-      }
-    }
-
-    // Strip trailing punctuation that commonly follows URLs in prose.
-    size_t min_end = found + 8;
-    while (end > min_end) {
-      char c = line[end - 1];
-      if (c == '.' || c == ',' || c == ';' || c == ':' || c == '\'' ||
-          c == '"' || c == '>') {
-        end--;
-      } else if (c == ')') {
-        int open = 0, close = 0;
-        for (size_t i = found; i < end; i++) {
-          if (line[i] == '(')
-            open++;
-          else if (line[i] == ')')
-            close++;
-        }
-        if (close > open)
-          end--;
-        else
-          break;
-      } else {
-        break;
-      }
-    }
-
-    if (end > min_end) {
-      urls.push_back(
-          {static_cast<int>(found), static_cast<int>(end), LinkType::kUrl});
-    }
-    pos = end;
-  }
-  return urls;
-}
-
 bool IsWordChar(char c) {
   return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
 }
@@ -185,7 +123,9 @@ std::vector<LinkSpan> FindLinks(const std::string& line) {
     return {{8, static_cast<int>(line.size()), LinkType::kCommit}};
   if (!line.starts_with("    "))
     return {};
-  auto links = FindUrls(line);
+  std::vector<LinkSpan> links;
+  for (const LinkRange& url : FindUrls(line))
+    links.push_back({url.start, url.end, LinkType::kUrl});
   auto hashes = FindCommitHashes(line, links);
   if (!hashes.empty()) {
     links.insert(links.end(), hashes.begin(), hashes.end());
@@ -202,12 +142,6 @@ std::optional<LinkSpan> FindLinkAtOffset(const std::string& line, int offset) {
       return link;
   }
   return std::nullopt;
-}
-
-void OpenUrl(const std::string& url) {
-  auto& pio = ImGui::GetPlatformIO();
-  if (pio.Platform_OpenInShellFn)
-    pio.Platform_OpenInShellFn(ImGui::GetCurrentContext(), url.c_str());
 }
 
 bool IsMainFileHeader(const std::string& line) {
@@ -818,44 +752,11 @@ void DiffContent::RenderLine(int line_index, const std::string& line) {
   if (line_index < commit_msg_end_) {
     auto links = FindLinks(line);
     if (!links.empty()) {
-      ImVec4 link_color = ImGui::GetStyleColorVec4(ImGuiCol_NavHighlight);
-      ImU32 link_color_u32 = ImGui::ColorConvertFloat4ToU32(link_color);
-      ImDrawList* dl = ImGui::GetWindowDrawList();
-      int prev_end = 0;
-      bool first = true;
-      for (auto& link : links) {
-        if (link.start > prev_end) {
-          if (!first)
-            ImGui::SameLine(0, 0);
-          ImGui::TextUnformatted(line.c_str() + prev_end,
-                                 line.c_str() + link.start);
-          first = false;
-        }
-        if (!first)
-          ImGui::SameLine(0, 0);
-        ImGui::PushStyleColor(ImGuiCol_Text, link_color);
-        ImVec2 pos_before = ImGui::GetCursorScreenPos();
-        ImGui::TextUnformatted(line.c_str() + link.start,
-                               line.c_str() + link.end);
-        ImGui::PopStyleColor();
-        ImVec2 pos_after = ImGui::GetItemRectMax();
-        float underline_y = pos_after.y - 1.0f;
-        dl->AddLine(ImVec2(pos_before.x, underline_y),
-                    ImVec2(pos_after.x, underline_y), link_color_u32);
-        ImVec2 mouse = ImGui::GetMousePos();
-        if (mouse.x >= pos_before.x && mouse.x <= pos_after.x &&
-            mouse.y >= pos_before.y && mouse.y <= pos_after.y) {
-          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        }
-        first = false;
-        prev_end = link.end;
-      }
-      if (prev_end < static_cast<int>(line.size())) {
-        if (!first)
-          ImGui::SameLine(0, 0);
-        ImGui::TextUnformatted(line.c_str() + prev_end,
-                               line.c_str() + line.size());
-      }
+      std::vector<LinkRange> ranges;
+      ranges.reserve(links.size());
+      for (const LinkSpan& link : links)
+        ranges.push_back({link.start, link.end});
+      RenderTextWithLinks(line, ranges);
       return;
     }
   }

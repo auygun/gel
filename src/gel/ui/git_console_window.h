@@ -6,6 +6,7 @@
 #define GEL_UI_GIT_CONSOLE_WINDOW_H
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,9 @@ class GitConsoleWindow : public TextViewer::Delegate {
 
   // TextViewer::Delegate implementation.
   void RenderLine(int line_index, const std::string& line) override;
+  bool OnCtrlClick(int line_index, int char_offset) override;
+  void OnRightClick(int line_index, int char_offset) override;
+  void OnContextMenu(int line_index) override;
   void OnSearchInput(char* buf, size_t buf_size) override;
 
   void AppendLine(std::string text, LineType type);
@@ -63,6 +67,9 @@ class GitConsoleWindow : public TextViewer::Delegate {
 
   std::vector<std::string> lines_;
   std::vector<LineType> line_types_;
+
+  // The URL right-clicked, for the context menu to offer.
+  std::optional<std::string> ctx_menu_url_;
 
   // Answer being typed for the question from git or ssh.
   char prompt_input_[1024] = {};

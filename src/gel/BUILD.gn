@@ -159,6 +159,8 @@ executable("gel") {
     "ui/main_window.h",
     "ui/modules/image_view.cc",
     "ui/modules/image_view.h",
+    "ui/modules/links.cc",
+    "ui/modules/links.h",
     "ui/modules/markdown_renderer.cc",
     "ui/modules/markdown_renderer.h",
     "ui/modules/path_input.cc",
