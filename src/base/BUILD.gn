@@ -25,5 +25,10 @@ source_set("base") {
     sources += [ "exec_posix.cc" ]
   }
 
+  if (target_os == "linux") {
+    # openpty(), part of libc itself since glibc 2.34.
+    libs = [ "util" ]
+  }
+
   deps = [ "//src/third_party/kaliber/base" ]
 }

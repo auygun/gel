@@ -50,7 +50,7 @@ bool Exec::Start(const std::vector<std::string>& args,
                  bool with_stdin,
                  const std::string& working_dir,
                  const Environment& env,
-                 bool /*pty_named_stderr*/) {
+                 bool terminal_stderr) {
   DCHECK(status_ == Status::UNINITIALIZED);
 
   // Everything the child needs is allocated before fork(): another thread may
@@ -81,7 +81,8 @@ bool Exec::Start(const std::vector<std::string>& args,
     status_ = Status::SYSTEM_ERROR;
     return false;
   }
-  if (!err_pipe_.Create()) {
+  // Falls back to a plain pipe, which only loses git's progress.
+  if (!(terminal_stderr && err_pipe_.CreatePty()) && !err_pipe_.Create()) {
     DLOG(0) << "err_pipe failed";
     status_ = Status::SYSTEM_ERROR;
     return false;
@@ -172,7 +173,9 @@ bool Exec::Poll() {
 
   if (err_pipe_) {
     auto bytes_read = read(err_pipe_[Pipe::kRead], buffer, sizeof(buffer));
-    if (bytes_read == 0) {
+    // A pseudo-terminal's master fails with EIO, rather than returning 0,
+    // once the slave is closed.
+    if (bytes_read == 0 || (bytes_read < 0 && errno == EIO)) {
       err_pipe_.Close(Pipe::kRead);
     } else if (bytes_read > 0) {
       err_.append(buffer, bytes_read);

@@ -29,6 +29,15 @@ class Pipe {
   // stderr back in 4 KB blocks, so progress lines, which git doesn't flush,
   // come in bursts.
   bool CreatePtyNamed();
+#else
+  // Creates a pseudo-terminal instead of a pipe: the read end is its master,
+  // the write end its slave, which programs take for a terminal. Git shows
+  // progress (e.g. "Enumerating objects") only on a terminal, and for some
+  // commands, such as gc, can't be asked to otherwise. The slave doesn't
+  // translate "\n" to "\r\n", and isn't made the controlling terminal of
+  // the process opening it. Once all the descriptors of the slave are closed,
+  // reading the master fails with EIO rather than returning 0.
+  bool CreatePty();
 #endif
 
 #if defined(OS_WIN)

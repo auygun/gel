@@ -75,7 +75,7 @@ bool Git::RunWithArgs(std::vector<std::string> args,
   args.insert(args.begin(), "git");
   bool has_stdin = keep_stdin_open || !stdin_data.empty();
   Exec proc;
-  if (!proc.Start(args, has_stdin, {}, env_, pty_named_stderr_))
+  if (!proc.Start(args, has_stdin, {}, env_, terminal_stderr_))
     return false;
   last_pid_ = proc.pid();
   {

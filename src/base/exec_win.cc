@@ -124,7 +124,7 @@ bool Exec::Start(const std::vector<std::string>& args,
                  bool with_stdin,
                  const std::string& working_dir,
                  const Environment& env,
-                 bool pty_named_stderr) {
+                 bool terminal_stderr) {
   DCHECK(status_ == Status::UNINITIALIZED);
 
   if (with_stdin && !in_pipe_.Create()) {
@@ -138,8 +138,7 @@ bool Exec::Start(const std::vector<std::string>& args,
     return false;
   }
   // Falls back to a plain pipe, which only loses the unbuffered stderr.
-  if (!(pty_named_stderr && err_pipe_.CreatePtyNamed()) &&
-      !err_pipe_.Create()) {
+  if (!(terminal_stderr && err_pipe_.CreatePtyNamed()) && !err_pipe_.Create()) {
     DLOG(0) << "err_pipe failed";
     status_ = Status::SYSTEM_ERROR;
     return false;

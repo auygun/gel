@@ -58,10 +58,10 @@ class Git {
   void set_environment(Exec::Environment env) { env_ = std::move(env); }
 
   // Main thread: whether the processes started from here on get a stderr that
-  // Git for Windows takes for a terminal, so it doesn't buffer it and
-  // progress shows as it's printed. Git then also shows progress unasked.
-  // See Pipe::CreatePtyNamed().
-  void set_pty_named_stderr(bool pty) { pty_named_stderr_ = pty; }
+  // git takes for a terminal, so it shows progress, also unasked, and on
+  // Windows doesn't buffer it, so progress shows as it's printed. See
+  // Exec::Start().
+  void set_terminal_stderr(bool terminal) { terminal_stderr_ = terminal; }
 
  protected:
   // Starts a new git process with the given arguments. Any currently running
@@ -106,7 +106,7 @@ class Git {
   int last_pid_ = 0;
   bool show_in_toolbar_ = true;
   Exec::Environment env_;
-  bool pty_named_stderr_ = false;
+  bool terminal_stderr_ = false;
 
   Exec curent_proc_;
 

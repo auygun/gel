@@ -9,7 +9,13 @@
 #include <string>
 #else
 #include <fcntl.h>
+#include <termios.h>
 #include <unistd.h>
+#if defined(OS_APPLE)
+#include <util.h>
+#else
+#include <pty.h>
+#endif
 #endif
 
 Pipe::Pipe() = default;
@@ -92,6 +98,19 @@ bool Pipe::CreatePtyNamed() {
   if (handles_[kWrite] == INVALID_HANDLE_VALUE) {
     Close(kRead);
     return false;
+  }
+  return true;
+}
+#else
+bool Pipe::CreatePty() {
+  // openpty() opens the slave with O_NOCTTY.
+  if (openpty(&fd_[kRead], &fd_[kWrite], nullptr, nullptr, nullptr) != 0)
+    return false;
+  // Pass "\n" through as it is, rather than as "\r\n".
+  termios attrs;
+  if (tcgetattr(fd_[kWrite], &attrs) == 0) {
+    attrs.c_oflag &= ~OPOST;
+    tcsetattr(fd_[kWrite], TCSANOW, &attrs);
   }
   return true;
 }
