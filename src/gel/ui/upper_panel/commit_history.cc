@@ -718,43 +718,6 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
         }
       }
 
-      // Keyboard navigation sets scroll_to_row_ to keep the selected row
-      // visible. Like scroll_to_commit_, SetScrollY is clamped by the previous
-      // frame's content size, so retry each frame while git log is loading.
-      if (scroll_to_row_ >= 0 && !reset_scroll_pos) {
-        if (scrollbar_active) {
-          scroll_to_row_ = -1;
-        } else {
-          float target = scroll_to_row_ * row_height;
-          float scroll_y = ImGui::GetScrollY();
-          float window_h = ImGui::GetWindowHeight();
-          if (target < scroll_y)
-            ImGui::SetScrollY(target);
-          else if (target + row_height > scroll_y + window_h) {
-            float max_scroll = ImGui::GetScrollMaxY();
-            if (scroll_y >= max_scroll) {
-              scroll_to_row_ = -1;  // Already at bottom, can't go further.
-            } else if (scroll_to_row_ >= commit_count_ - 1) {
-              ImGui::SetScrollY(max_scroll);
-            } else {
-              // Bring the row's bottom into view, rounded up to a row
-              // boundary. The window height is generally not a whole number
-              // of rows, and the snap above would round an unaligned target
-              // to the nearest row on the next frame, making the list jump.
-              double top_row = std::ceil(
-                  (static_cast<double>(scroll_to_row_ + 1) * row_height -
-                   window_h) /
-                      row_height -
-                  1e-4);
-              double aligned = top_row * static_cast<double>(row_height);
-              ImGui::SetScrollY(static_cast<float>(
-                  std::min(aligned, static_cast<double>(max_scroll))));
-            }
-          } else
-            scroll_to_row_ = -1;
-        }
-      }
-
       // Autoscroll while a tag or branch label is dragged near the top or
       // bottom edge of the table, faster the closer to (or further past) the
       // edge the mouse is.
@@ -821,6 +784,8 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
       // changes exist.
       int staged_row = has_unstaged_changes_ ? 1 : 0;
 
+      int prev_selected_row = selected_row_;
+
       // Handle keyboard navigation. Home/End/Left/Right are skipped when a
       // text input has focus so the input field can handle them.
       // Skip entirely when a modal popup is open so the modal captures all
@@ -838,6 +803,9 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
                      ImGui::IsKeyPressed(ImGuiKey_PageDown) ||
                      (!text_input && (ImGui::IsKeyPressed(ImGuiKey_Home) ||
                                       ImGui::IsKeyPressed(ImGuiKey_End))))) {
+          // Scrolling by hand drops a pending scroll to the selected row,
+          // which would otherwise override it.
+          scroll_to_row_ = -1;
           float scroll_y = ImGui::GetScrollY();
           float max_scroll = ImGui::GetScrollMaxY();
           if (ImGui::IsKeyPressed(ImGuiKey_Home))
@@ -907,6 +875,66 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
         }
       }
 
+      // Keyboard navigation sets scroll_to_row_ to keep the selected row
+      // visible. Like scroll_to_commit_, SetScrollY is clamped by the previous
+      // frame's content size, so retry each frame while git log is loading.
+      bool scrolling_to_row = false;
+      if (scroll_to_row_ >= 0 && !reset_scroll_pos) {
+        if (scrollbar_active) {
+          scroll_to_row_ = -1;
+        } else {
+          float scroll_y = ImGui::GetScrollY();
+          float window_h = ImGui::GetWindowHeight();
+          // Keep a row of context visible beyond the selected one, as gitk
+          // does, so the next row is in view before moving onto it. Drop it
+          // when the view is too short to show it on both sides. Below the
+          // selected row, the row cut off at the bottom of the view counts,
+          // as long as at least half of it shows.
+          int margin = window_h >= 3.0f * row_height ? 1 : 0;
+          int first_row = std::max(0, scroll_to_row_ - margin);
+          bool context_below = margin > 0 && scroll_to_row_ < commit_count_ - 1;
+          // How far down the view must reach.
+          double bottom = static_cast<double>(scroll_to_row_ + 1) * row_height +
+                          (context_below ? 0.5 * row_height : 0.0);
+          float target = first_row * row_height;
+          if (target < scroll_y) {
+            ImGui::SetScrollY(target);
+            scrolling_to_row = true;
+          } else if (bottom - (static_cast<double>(scroll_y) + window_h) >
+                     1e-4 * row_height) {
+            float max_scroll = ImGui::GetScrollMaxY();
+            if (scroll_y >= max_scroll) {
+              scroll_to_row_ = -1;  // Already at bottom, can't go further.
+            } else if (scroll_to_row_ >= commit_count_ - 1) {
+              ImGui::SetScrollY(max_scroll);
+              scrolling_to_row = true;
+            } else {
+              // Bring |bottom| into view, rounded up to a row boundary. The
+              // window height is generally not a whole number of rows, and
+              // the snap above would round an unaligned target to the nearest
+              // row on the next frame, making the list jump. The tolerance
+              // matches the check above, so the target passes it.
+              double top_row =
+                  std::ceil((bottom - window_h) / row_height - 1e-4);
+              double aligned = top_row * static_cast<double>(row_height);
+              ImGui::SetScrollY(static_cast<float>(
+                  std::min(aligned, static_cast<double>(max_scroll))));
+              scrolling_to_row = true;
+            }
+          } else {
+            scroll_to_row_ = -1;
+          }
+        }
+      }
+
+      // A scroll set now takes effect on the next frame, when the table's
+      // window begins. Until then, keep the highlight on the row it was on,
+      // so that it doesn't step onto the newly selected row and then move
+      // back with the list as it scrolls.
+      int highlight_row = selected_row_;
+      if (scrolling_to_row && prev_selected_row >= 0)
+        highlight_row = prev_selected_row;
+
       const std::string& head_branch = ref_decorations_.head_branch();
 
       // The commit indices on screen, for the commit search to check first.
@@ -934,7 +962,7 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
             // "Unstaged changes" synthetic row.
             ImGui::TableSetColumnIndex(0);
             ImVec2 cursor = ImGui::GetCursorScreenPos();
-            if (ImGui::Selectable("##row", selected_row_ == 0,
+            if (ImGui::Selectable("##row", highlight_row == 0,
                                   ImGuiSelectableFlags_SpanAllColumns |
                                       ImGuiSelectableFlags_AllowOverlap,
                                   ImVec2(0, row_height))) {
@@ -964,7 +992,7 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
             // "Staged changes" synthetic row.
             ImGui::TableSetColumnIndex(0);
             ImVec2 cursor = ImGui::GetCursorScreenPos();
-            if (ImGui::Selectable("##row", selected_row_ == row,
+            if (ImGui::Selectable("##row", highlight_row == row,
                                   ImGuiSelectableFlags_SpanAllColumns |
                                       ImGuiSelectableFlags_AllowOverlap,
                                   ImVec2(0, row_height))) {
@@ -1004,7 +1032,7 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
             // would shift rows by a pixel or more near the end of huge logs.
             ImGui::TableSetColumnIndex(0);
             ImVec2 cursor = ImGui::GetCursorScreenPos();
-            if (ImGui::Selectable("##row", selected_row_ == row,
+            if (ImGui::Selectable("##row", highlight_row == row,
                                   ImGuiSelectableFlags_SpanAllColumns |
                                       ImGuiSelectableFlags_AllowOverlap,
                                   ImVec2(0, row_height))) {
@@ -1106,7 +1134,7 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
               SelectCommit(row, false, true);
             // A hovered label takes the hover from the row's selectable, so
             // draw the row's hover highlight in its place.
-            if (labels.hovered && selected_row_ != row &&
+            if (labels.hovered && highlight_row != row &&
                 !ImGui::IsDragDropActive()) {
               ImGui::TableSetBgColor(
                   ImGuiTableBgTarget_RowBg1,
