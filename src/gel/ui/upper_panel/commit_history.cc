@@ -731,12 +731,25 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
           if (target < scroll_y)
             ImGui::SetScrollY(target);
           else if (target + row_height > scroll_y + window_h) {
-            if (scroll_y >= ImGui::GetScrollMaxY())
+            float max_scroll = ImGui::GetScrollMaxY();
+            if (scroll_y >= max_scroll) {
               scroll_to_row_ = -1;  // Already at bottom, can't go further.
-            else
-              ImGui::SetScrollY(scroll_to_row_ >= commit_count_ - 1
-                                    ? ImGui::GetScrollMaxY()
-                                    : target + row_height - window_h);
+            } else if (scroll_to_row_ >= commit_count_ - 1) {
+              ImGui::SetScrollY(max_scroll);
+            } else {
+              // Bring the row's bottom into view, rounded up to a row
+              // boundary. The window height is generally not a whole number
+              // of rows, and the snap above would round an unaligned target
+              // to the nearest row on the next frame, making the list jump.
+              double top_row = std::ceil(
+                  (static_cast<double>(scroll_to_row_ + 1) * row_height -
+                   window_h) /
+                      row_height -
+                  1e-4);
+              double aligned = top_row * static_cast<double>(row_height);
+              ImGui::SetScrollY(static_cast<float>(
+                  std::min(aligned, static_cast<double>(max_scroll))));
+            }
           } else
             scroll_to_row_ = -1;
         }
