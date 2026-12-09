@@ -555,6 +555,8 @@ void FileList::Update(float width) {
       ApplySelectionRequests(ms_io, tree);
     }
 
+    if (tree)
+      tree_.BeginStickyRows();
     ImGuiListClipper clipper;
     clipper.Begin(row_count);
 
@@ -593,6 +595,8 @@ void FileList::Update(float width) {
         }
       }
     }
+    if (tree)
+      tree_.EndStickyRows();
 
     if (is_multi) {
       ms_io = ImGui::EndMultiSelect();

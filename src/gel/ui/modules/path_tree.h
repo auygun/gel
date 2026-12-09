@@ -23,6 +23,9 @@
 // A chain of directories that only contain a single directory is shown as one
 // row labeled with the joined names. Directories keep their expanded state
 // across Clear(), by path.
+//
+// While scrolled, the directories containing the rows at the top stay pinned
+// there, as VS Code's sticky scroll: see BeginStickyRows().
 class PathTree {
  public:
   // A visible row.
@@ -31,6 +34,11 @@ class PathTree {
     int depth = 0;
     // Directory rows only: where the label starts in the directory's path.
     int label_offset = 0;
+    // The row of the directory containing this row, or -1 at the top level.
+    int parent = -1;
+    // One past the last row of this row's subtree: the row itself and, for
+    // an expanded directory, the rows below it.
+    int end = 0;
   };
 
   explicit PathTree(bool dirs_open_by_default = true);
@@ -62,6 +70,19 @@ class PathTree {
   // the names of its parent row. Clicking it expands or collapses the
   // directory, applied by the next FlattenIfDirty().
   void RenderDirRow(const Row& row, bool selected);
+
+  // Renders the directories containing the rows at the top of the window
+  // pinned over them, as VS Code's sticky scroll: an expanded directory
+  // sticks once its row scrolls past the top, below the directories it is in,
+  // until the rows below push it out with its last row. Up to 7 rows stick,
+  // in at most 40% of the window's height. Clicking one scrolls back to its
+  // row, and clicking its arrow also collapses it.
+  //
+  // Call at the cursor position of the first row, before rendering the rows
+  // in a clipper, then EndStickyRows(). The rows are clipped to below the
+  // pinned ones, which keeps the mouse off the rows they cover.
+  void BeginStickyRows();
+  void EndStickyRows();
 
   // Expands or collapses all directories, including ones added later.
   void SetAllDirsOpen(bool open);
@@ -102,13 +123,22 @@ class PathTree {
   };
 
   void Flatten();
-  void FlattenDir(int dir, int depth);
+  void FlattenDir(int dir, int depth, int parent_row);
   // Appends the rows of |child| of a directory, an item index or ~dir_index,
-  // and its subtree.
-  void FlattenChild(int child, int depth);
+  // and its subtree, below the directory row |parent_row|.
+  void FlattenChild(int child, int depth, int parent_row);
+  // Extends the subtrees of |row| and the rows containing it to the end of
+  // the rows, after rows were appended to them.
+  void ExtendToEnd(int row);
   void HideSubtree(int dir, int row);
   void HideChild(int child, int row);
   void SetDirOpen(int dir, bool open);
+  // Renders the selectable, expand arrow and name of a directory row at the
+  // cursor, and returns whether it was clicked.
+  bool RenderDirRowWidgets(const Row& row, bool selected);
+  // Renders the row |row| pinned at |top|, relative to the top of the window,
+  // clipped to below |clip_top|. Sets |sticky_clicked_| if it is clicked.
+  void RenderStickyRow(int row, float top, float clip_top);
 
   std::vector<Dir> dirs_;  // [0] is the root.
   std::unordered_map<std::string, int, StringHash, std::equal_to<>> dir_index_;
@@ -122,6 +152,14 @@ class PathTree {
   // Paths of directories the user expanded or collapsed away from the
   // default.
   std::unordered_set<std::string, StringHash, std::equal_to<>> toggled_dirs_;
+  // Screen y of the bottom of the rows pinned by BeginStickyRows(), or of the
+  // top of the window if none are.
+  float sticky_bottom_ = 0;
+  bool sticky_shown_ = false;
+  // The sticky row clicked this frame, or -1, and the scroll position it
+  // asks for, applied by EndStickyRows().
+  int sticky_clicked_ = -1;
+  float sticky_scroll_y_ = 0;
 };
 
 #endif  // GEL_UI_MODULES_PATH_TREE_H

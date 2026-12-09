@@ -340,6 +340,7 @@ void CommitTree::RenderTree() {
   int row_count = static_cast<int>(rows.size());
   int selected_row = tree_.RowOfItem(selected_entry_);
 
+  tree_.BeginStickyRows();
   ImGuiListClipper clipper;
   clipper.Begin(row_count);
   if (scroll_tree_to_selected_ && selected_row >= 0)
@@ -393,6 +394,7 @@ void CommitTree::RenderTree() {
       }
     }
   }
+  tree_.EndStickyRows();
   // Apply directories expanded or collapsed this frame.
   tree_.FlattenIfDirty();
 

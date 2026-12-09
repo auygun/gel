@@ -550,7 +550,10 @@ expanded. Click a directory to expand or collapse it, or use the **Expand
 all** and **Collapse all** buttons next to the File view button. Expanded and
 collapsed directories stay that way when switching commits, and after Collapse
 all, directories in other commits start collapsed too. When the selected file
-is inside a collapsed directory, the directory is highlighted instead. The choice of view is remembered.
+is inside a collapsed directory, the directory is highlighted instead. While
+scrolling, the directories of the files at the top stay pinned there, up to
+seven deep: click one to scroll back to it, or its arrow to also collapse it.
+The choice of view is remembered.
 
 #### Multi-Selection
 
@@ -761,6 +764,8 @@ changes checked in to index** the files of the index as they are staged.
 
 - The side pane lists the files in a directory tree, collapsed at first. Click
   a directory to expand or collapse it, and a file to show its content.
+  While scrolling, the directories of the files at the top stay pinned there,
+  as in the diff view's file tree.
   Right-click a file to copy its path, or a submodule, shown in magenta, to
   also open it in a new Gel window once it is checked out.
 - The main pane shows the selected file's content, with line numbers and

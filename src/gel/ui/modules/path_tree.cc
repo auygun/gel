@@ -4,6 +4,9 @@
 
 #include "gel/ui/modules/path_tree.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "third_party/imgui/imgui/imgui.h"
 #include "third_party/imgui/imgui/imgui_internal.h"
 #include "third_party/kaliber/base/thread_pool.h"
@@ -12,6 +15,14 @@ namespace {
 
 // Indentation per depth level, relative to the font size.
 constexpr float kIndent = 0.75f;
+
+// Sticky scroll limits, as VS Code's defaults: the number of rows, and the
+// fraction of the window's height they may take.
+constexpr int kMaxStickyRows = 7;
+constexpr float kMaxStickyHeight = 0.4f;
+
+// Height of the shadow below the sticky rows, relative to the font size.
+constexpr float kStickyShadow = 0.4f;
 
 }  // namespace
 
@@ -101,12 +112,16 @@ void PathTree::Add(std::string_view path) {
       first = dirs_[first].parent;
     int row = p.row;
     int depth = rows_[row].depth;
+    int parent_row = rows_[row].parent;
     rows_.resize(row);
-    FlattenChild(~first, depth);
+    FlattenChild(~first, depth, parent_row);
+    ExtendToEnd(parent_row);
     return;
   }
 
-  FlattenChild(child, parent == 0 ? 0 : rows_[p.row].depth + 1);
+  int parent_row = parent == 0 ? -1 : p.row;
+  FlattenChild(child, parent == 0 ? 0 : rows_[p.row].depth + 1, parent_row);
+  ExtendToEnd(parent_row);
 }
 
 void PathTree::FlattenIfDirty() {
@@ -123,19 +138,19 @@ void PathTree::Flatten() {
   rows_.clear();
   std::fill(item_row_.begin(), item_row_.end(), -1);
   if (!dirs_.empty())
-    FlattenDir(0, 0);
+    FlattenDir(0, 0, -1);
 }
 
-void PathTree::FlattenDir(int dir, int depth) {
+void PathTree::FlattenDir(int dir, int depth, int parent_row) {
   for (int child : dirs_[dir].children)
-    FlattenChild(child, depth);
+    FlattenChild(child, depth, parent_row);
 }
 
-void PathTree::FlattenChild(int child, int depth) {
+void PathTree::FlattenChild(int child, int depth, int parent_row) {
   int row = static_cast<int>(rows_.size());
   if (child >= 0) {
     item_row_[child] = row;
-    rows_.push_back({child, depth, 0});
+    rows_.push_back({child, depth, 0, parent_row, row + 1});
     return;
   }
   // Fold a chain of single-directory directories into one row.
@@ -152,11 +167,18 @@ void PathTree::FlattenChild(int child, int depth) {
   size_t slash = dirs_[first].path.rfind('/');
   int label_offset =
       slash == std::string::npos ? 0 : static_cast<int>(slash) + 1;
-  rows_.push_back({~last, depth, label_offset});
-  if (dirs_[last].open)
-    FlattenDir(last, depth + 1);
-  else
+  rows_.push_back({~last, depth, label_offset, parent_row, row + 1});
+  if (dirs_[last].open) {
+    FlattenDir(last, depth + 1, row);
+    rows_[row].end = static_cast<int>(rows_.size());
+  } else {
     HideSubtree(last, row);
+  }
+}
+
+void PathTree::ExtendToEnd(int row) {
+  for (; row >= 0; row = rows_[row].parent)
+    rows_[row].end = static_cast<int>(rows_.size());
 }
 
 void PathTree::HideSubtree(int dir, int row) {
@@ -207,18 +229,22 @@ void PathTree::RevealPath(std::string_view path) {
 }
 
 void PathTree::RenderDirRow(const Row& row, bool selected) {
-  int dir = ~row.item;
-  const Dir& d = dirs_[dir];
+  // Clicking anywhere on the row expands or collapses the directory. The
+  // tree is reflattened after rendering.
+  if (RenderDirRowWidgets(row, selected))
+    SetDirOpen(~row.item, !dirs_[~row.item].open);
+}
+
+bool PathTree::RenderDirRowWidgets(const Row& row, bool selected) {
+  const Dir& d = dirs_[~row.item];
   float font_size = ImGui::GetFontSize();
   float indent = font_size * kIndent;
 
   ImGui::PushID(row.item);
 
   ImVec2 cursor = ImGui::GetCursorScreenPos();
-  // Clicking anywhere on the row expands or collapses the directory. The
-  // tree is reflattened after rendering.
-  if (ImGui::Selectable("##dir", selected, ImGuiSelectableFlags_AllowOverlap))
-    SetDirOpen(dir, !d.open);
+  bool clicked =
+      ImGui::Selectable("##dir", selected, ImGuiSelectableFlags_AllowOverlap);
 
   ImVec2 arrow_pos(cursor.x + row.depth * indent, cursor.y);
   ImGui::RenderArrow(ImGui::GetWindowDrawList(),
@@ -230,6 +256,148 @@ void PathTree::RenderDirRow(const Row& row, bool selected) {
   ImGui::TextUnformatted(d.path.c_str() + row.label_offset);
 
   ImGui::PopID();
+  return clicked;
+}
+
+void PathTree::BeginStickyRows() {
+  ImGuiWindow* window = ImGui::GetCurrentWindow();
+  const ImRect& view = window->InnerClipRect;
+  ImVec2 rows_pos = ImGui::GetCursorScreenPos();
+  float row_height = ImGui::GetTextLineHeightWithSpacing();
+  // A selectable's row starts half the item spacing above the cursor.
+  float spacing_up = IM_TRUNC(ImGui::GetStyle().ItemSpacing.y * 0.5f);
+
+  // Positions are relative to the top of the window. Computed in double
+  // with the precision lost in the cursor's float position added back, as
+  // the clipper places the rows, so that they stay exact in huge trees.
+  double first_top = static_cast<double>(rows_pos.y) +
+                     static_cast<double>(window->DC.CursorStartPosLossyness.y) -
+                     spacing_up - view.Min.y;
+  int row_count = static_cast<int>(rows_.size());
+  auto row_top = [&](int row) {
+    return static_cast<float>(first_top +
+                              static_cast<double>(row) * row_height);
+  };
+  // The row at |y|, or -1 past the last row.
+  auto row_at = [&](float y) {
+    int row =
+        std::max(static_cast<int>(std::floor((y - first_top) / row_height)), 0);
+    return row < row_count ? row : -1;
+  };
+
+  // As VS Code's StickyScrollController: below each sticky row, the next one
+  // is the ancestor of the first row visible under it that is a child of it,
+  // or that row itself if it is an expanded directory scrolled past its spot.
+  float max_height = view.GetHeight() * kMaxStickyHeight;
+  float bottom = 0;
+  int previous = -1;
+  int count = 0;
+  ImGui::PushID("##sticky");
+  for (int first = row_at(0); first >= 0 && count < kMaxStickyRows;
+       first = row_at(bottom)) {
+    int row = first;
+    int parent = rows_[row].parent;
+    while (parent != previous && parent >= 0) {
+      row = parent;
+      parent = rows_[row].parent;
+    }
+    if (parent != previous)
+      break;  // Past the subtree of the previous sticky row.
+    if (row == first && (rows_[row].end == row + 1 || row_top(row) >= bottom))
+      break;  // Not an expanded directory, or already in its spot.
+
+    // The last row of the subtree pushes the directory out as it scrolls
+    // past.
+    float top = bottom;
+    float subtree_bottom = row_top(rows_[row].end - 1) + row_height;
+    if (top + row_height > subtree_bottom)
+      top = subtree_bottom - row_height;
+    if (top + row_height > max_height)
+      break;
+
+    RenderStickyRow(row, top, bottom);
+    if (sticky_clicked_ == row) {
+      // Scroll its row to just below the sticky rows above it, which are the
+      // directories it is in and stay pinned there. If those are the rows
+      // above it, that is the top.
+      sticky_scroll_y_ = row == count ? 0.0f
+                                      : ImGui::GetScrollY() + row_top(row) -
+                                            count * row_height;
+    }
+    previous = row;
+    bottom = top + row_height;
+    count++;
+  }
+  ImGui::PopID();
+
+  sticky_shown_ = count > 0;
+  if (sticky_shown_)
+    ImGui::SetCursorScreenPos(rows_pos);
+  sticky_bottom_ = view.Min.y + bottom;
+  ImGui::PushClipRect(ImVec2(view.Min.x, sticky_bottom_), view.Max, true);
+
+  // A box selection in the rows can't reach under the sticky rows, as if they
+  // were outside the window: the mouse's end of the box, which ImGui clamps
+  // to the window, is clamped to below them.
+  ImGuiBoxSelectState& bs = GImGui->BoxSelectState;
+  if (sticky_shown_ && bs.IsActive && bs.Window == window) {
+    float start_y = ImGui::WindowPosRelToAbs(window, bs.StartPosRel).y;
+    for (ImRect* rect : {&bs.BoxSelectRectPrev, &bs.BoxSelectRectCurr}) {
+      float end_y = rect->Min.y == start_y ? rect->Max.y : rect->Min.y;
+      end_y = std::max(end_y, sticky_bottom_);
+      rect->Min.y = std::min(start_y, end_y);
+      rect->Max.y = std::max(start_y, end_y);
+    }
+  }
+}
+
+void PathTree::RenderStickyRow(int row, float top, float clip_top) {
+  const ImRect& view = ImGui::GetCurrentWindow()->InnerClipRect;
+  float spacing_up = IM_TRUNC(ImGui::GetStyle().ItemSpacing.y * 0.5f);
+  const Row& r = rows_[row];
+
+  // The row being pushed out slides under the one above it.
+  ImGui::PushClipRect(ImVec2(view.Min.x, view.Min.y + clip_top), view.Max,
+                      true);
+  ImVec2 pos(ImGui::GetCursorScreenPos().x, view.Min.y + top + spacing_up);
+  ImGui::SetCursorScreenPos(pos);
+  if (RenderDirRowWidgets(r, false)) {
+    sticky_clicked_ = row;
+
+    // Clicking the arrow also collapses it.
+    float mouse_x = ImGui::GetIO().MousePos.x;
+    float indent = ImGui::GetFontSize() * kIndent;
+    if (mouse_x >= pos.x + r.depth * indent &&
+        mouse_x < pos.x + ItemTextOffset(r.depth))
+      SetDirOpen(~r.item, false);
+  }
+  ImGui::PopClipRect();
+}
+
+void PathTree::EndStickyRows() {
+  ImGui::PopClipRect();
+
+  // Scrolling for a click on a sticky row is applied after the rows, so that
+  // it takes over from scrolling the caller did for them this frame.
+  if (sticky_clicked_ >= 0) {
+    ImGui::SetScrollY(sticky_scroll_y_);
+    sticky_clicked_ = -1;
+  }
+
+  if (!sticky_shown_)
+    return;
+
+  // A shadow below the sticky rows, over the rows scrolling under them.
+  const ImRect& view = ImGui::GetCurrentWindow()->InnerClipRect;
+  ImVec4 bg = ImGui::GetStyleColorVec4(ImGuiCol_ChildBg);
+  float luminance = 0.299f * bg.x + 0.587f * bg.y + 0.114f * bg.z;
+  ImU32 shadow = ImGui::GetColorU32(
+      ImVec4(0.0f, 0.0f, 0.0f, luminance > 0.5f ? 0.15f : 0.4f));
+  ImU32 clear = ImGui::GetColorU32(ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+  ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
+      ImVec2(view.Min.x, sticky_bottom_),
+      ImVec2(view.Max.x, sticky_bottom_ + ImGui::GetFontSize() * kStickyShadow),
+      shadow, shadow, clear, clear);
 }
 
 // static
