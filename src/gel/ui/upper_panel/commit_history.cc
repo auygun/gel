@@ -955,8 +955,12 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
                              (selected_row_ < 0 ? 0 : selected_row_) + page);
         }
 
-        if (new_row >= 0 && new_row != selected_row_) {
-          SelectCommit(new_row);
+        // Bring the selected row into view even when the key doesn't move the
+        // selection, e.g. Home with the first row already selected after
+        // scrolling it away with Ctrl+Down.
+        if (new_row >= 0) {
+          if (new_row != selected_row_)
+            SelectCommit(new_row);
           scroll_to_row_ = selected_row_;
         }
 
