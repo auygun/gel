@@ -27,6 +27,19 @@ constexpr size_t kBinaryCheckBytes = 8000;
 // start outside any multi-line construct until it gets to them.
 constexpr int kSyntaxScanLinesPerFrame = 20000;
 
+// The entry for reading the working tree file at |path| in the busy spinner's
+// tooltip. Capped in length like the git commands listed there, keeping the
+// end of the path, which tells the file. Not cut inside a UTF-8 sequence.
+std::string ReadingLabel(const std::string& path) {
+  constexpr size_t kMaxLength = 80;
+  if (path.size() <= kMaxLength - 5)
+    return "read " + path;
+  size_t start = path.size() - (kMaxLength - 8);
+  while (start < path.size() && (path[start] & 0xC0) == 0x80)
+    ++start;
+  return "read ..." + path.substr(start);
+}
+
 }  // namespace
 
 CommitTree::CommitTree(Delegate& delegate,
@@ -182,7 +195,7 @@ void CommitTree::SelectEntry(int index) {
 void CommitTree::LoadText(const TreeEntry& entry) {
   if (source_.unstaged) {
     from_work_tree_ = true;
-    reading_label_ = "read " + entry.path;
+    reading_label_ = ReadingLabel(entry.path);
     file_reader_.Read(WorkTreePath(git_repo_.toplevel(), entry.path));
   } else {
     from_work_tree_ = false;

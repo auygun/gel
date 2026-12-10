@@ -32,16 +32,23 @@ void FileReader::Read(const std::filesystem::path& path) {
   int generation = NextGeneration();
   done_ = false;
   failed_ = false;
-  // Also when the previous read is still busy, so the caller can tell which
-  // file is being read.
+  // The previous read, if still busy, ends first, so the calls stay balanced
+  // and the caller can tell which file is being read.
+  ClearBusy();
   busy_ = true;
   busy_callback_(true);
   base::ThreadPool::Get().PostTaskAndReply(
       HERE,
       [shared = shared_, generation, path]() {
         bool failed = true;
-        std::ifstream in(path, std::ios::binary);
-        if (in) {
+        // Only regular files, also behind a symlink: a FIFO would block the
+        // open, and a device such as /dev/zero never ends, so the read would
+        // never finish, or run out of memory on one endless line.
+        std::error_code ec;
+        std::ifstream in;
+        if (std::filesystem::is_regular_file(path, ec))
+          in.open(path, std::ios::binary);
+        if (in.is_open()) {
           std::string line;
           bool superseded = false;
           while (!superseded && std::getline(in, line)) {
@@ -64,17 +71,23 @@ void FileReader::Read(const std::filesystem::path& path) {
       // that was superseded or stopped, also by the destructor, leaves busy
       // to the latest one and doesn't touch this object.
       [this, shared = shared_, generation] {
-        std::scoped_lock lock(shared->lock);
-        if (generation == shared->generation)
+        bool latest;
+        {
+          std::scoped_lock lock(shared->lock);
+          latest = generation == shared->generation;
+        }
+        if (latest)
           ClearBusy();
       });
 }
 
 void FileReader::Stop() {
   int generation = NextGeneration();
-  std::scoped_lock lock(shared_->lock);
-  shared_->finished = generation;
-  shared_->failed = false;
+  {
+    std::scoped_lock lock(shared_->lock);
+    shared_->finished = generation;
+    shared_->failed = false;
+  }
   done_ = true;
   failed_ = false;
   ClearBusy();
@@ -97,6 +110,7 @@ void FileReader::Update() {
   }
 }
 
+// Not called with |lock| held: the callback may call back into this object.
 void FileReader::ClearBusy() {
   if (!std::exchange(busy_, false))
     return;

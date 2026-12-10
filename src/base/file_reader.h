@@ -16,13 +16,15 @@
 
 // Reads a file's lines in the background, on the thread pool, and hands them
 // to the main thread through a double buffer. Lines are split on '\n', and a
-// trailing '\r' is dropped. A new Read() supersedes the one in progress, which
+// trailing '\r' is dropped. Anything other than a regular file, also behind a
+// symlink, fails to read. A new Read() supersedes the one in progress, which
 // stops at its next line.
 class FileReader {
  public:
-  // |busy_callback| is called with true when each read starts, and with false
-  // once the latest one has read the file or is stopped, so the caller can
-  // keep the main loop drawing, and the lines merged as they are read.
+  // |busy_callback| is called with true when a read starts and with false once
+  // it has read the file, is superseded or is stopped, so the caller can keep
+  // the main loop drawing, and the lines merged as they are read. The calls
+  // are balanced, and made on the main thread.
   explicit FileReader(std::function<void(bool)> busy_callback);
   ~FileReader();
 
