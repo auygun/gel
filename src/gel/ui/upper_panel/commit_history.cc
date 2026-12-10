@@ -30,6 +30,68 @@ bool IsUnownedKeyPressed(ImGuiKey key) {
                              ImGuiKeyOwner_NoOwner);
 }
 
+// The scroll position |rows| rows below the row at the top of the view (above
+// if negative). Stepping from the nearest row boundary lands on one even when
+// leaving the bottom, which generally isn't row-aligned.
+float ScrollByRows(float scroll_y,
+                   float max_scroll,
+                   float row_height,
+                   double rows) {
+  double top_row = std::round(static_cast<double>(scroll_y) /
+                              static_cast<double>(row_height)) +
+                   rows;
+  return static_cast<float>(
+      std::clamp(top_row * static_cast<double>(row_height), 0.0,
+                 static_cast<double>(max_scroll)));
+}
+
+// Which side of the grab of |window|'s vertical scrollbar the mouse is on, laid
+// out as ImGui::ScrollbarEx() does: -1 above, 1 below, 0 on the grab, off the
+// scrollbar or when the scrollbar can't be used. The grab is placed where a
+// scroll set this frame or the last, not yet applied, will put it.
+int ScrollbarTrackSide(ImGuiWindow* window) {
+  if (!window->ScrollbarY)
+    return 0;
+  const ImGuiContext& g = *ImGui::GetCurrentContext();
+  ImRect bb_frame = ImGui::GetWindowScrollbarRect(window, ImGuiAxis_Y);
+  float frame_w = bb_frame.GetWidth();
+  float frame_h = bb_frame.GetHeight();
+  if (frame_w <= 0.0f || frame_h < frame_w)
+    return 0;
+  ImRect bb_hit = bb_frame;
+  ImGui::ExtendHitBoxWhenNearViewportEdge(
+      window, &bb_hit, g.Style.WindowBorderSize, ImGuiAxis_X);
+  if (!bb_hit.Contains(g.IO.MousePos))
+    return 0;
+  ImRect bb = bb_frame;
+  bb.Expand(-IM_TRUNC(
+      std::min(g.Style.ScrollbarPadding, std::min(frame_w, frame_h) * 0.5f)));
+  float size_v = bb.GetHeight();
+  if (size_v < 1.0f)
+    return 0;
+  auto visible = static_cast<ImS64>(window->InnerRect.GetHeight());
+  auto contents = static_cast<ImS64>(window->ContentSize.y +
+                                     window->WindowPadding.y * 2.0f);
+  ImS64 win_size = std::max({contents, visible, static_cast<ImS64>(1)});
+  float grab_h = static_cast<float>(static_cast<int>(std::clamp(
+      size_v * (static_cast<float>(visible) / static_cast<float>(win_size)),
+      std::min(size_v, g.Style.GrabMinSize), size_v)));
+  if (grab_h >= size_v)
+    return 0;
+  ImS64 scroll_max = std::max(static_cast<ImS64>(1), contents - visible);
+  float scroll_y = window->ScrollTarget.y < FLT_MAX ? window->ScrollTarget.y
+                                                    : window->Scroll.y;
+  float ratio = ImSaturate(static_cast<float>(static_cast<ImS64>(scroll_y)) /
+                           static_cast<float>(scroll_max));
+  float grab_top = ratio * (size_v - grab_h);
+  float mouse_v = std::clamp(g.IO.MousePos.y - bb.Min.y, 0.0f, size_v);
+  if (mouse_v < grab_top)
+    return -1;
+  if (mouse_v > grab_top + grab_h)
+    return 1;
+  return 0;
+}
+
 struct TagTooltipArgs {
   bool& any_hovered;
   bool tooltip_suppressed;
@@ -565,6 +627,47 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
     float right_padding = 0.0f;
     if (content_height <= std::trunc(ImGui::GetContentRegionAvail().y))
       right_padding = left_padding;
+    // A click on the scrollbar's track, above or below the grab, scrolls a
+    // page at a time. ImGui pages by the view height, which is generally not
+    // a whole number of rows, and does so as the table's window begins, so the
+    // list would show off a row boundary for a frame before the snap below
+    // pulled it back, making it wobble. Take the click from ImGui before then
+    // and page by whole rows instead. Like ImGui, keep paging while the button
+    // is held, until the grab reaches the mouse. Shift+click, which jumps to
+    // the clicked spot, is left to ImGui, as is dragging the grab.
+    int track_page = 0;
+    {
+      ImGuiTable* table = ImGui::TableFindByID(ImGui::GetID("table_scrolly"));
+      ImGuiWindow* inner = table ? table->InnerWindow : nullptr;
+      const ImGuiContext& g = *ImGui::GetCurrentContext();
+      if (!inner || !inner->WasActive ||
+          !g.IO.MouseDown[ImGuiMouseButton_Left]) {
+        track_paging_ = 0;
+      } else {
+        ImGuiID track_id = ImGui::GetID("##history_track");
+        int side = ScrollbarTrackSide(inner);
+        if (track_paging_ == 0 && side != 0 &&
+            g.IO.ConfigScrollbarScrollByPage && !g.IO.KeyShift &&
+            g.ActiveId == 0 && g.HoveredWindow == inner &&
+            ImGui::IsWindowContentHoverable(inner) &&
+            ImGui::IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_None,
+                                  ImGuiKeyOwner_NoOwner)) {
+          // Owning the button keeps the scrollbar from seeing the click.
+          ImGui::SetKeyOwner(ImGuiKey_MouseLeft, track_id);
+          ImGui::FocusWindow(inner, ImGuiFocusRequestFlags_RestoreFocusedChild);
+          track_paging_ = side;
+        }
+        if (track_paging_ != 0 && side == track_paging_ &&
+            ImGui::IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_Repeat,
+                                  track_id)) {
+          track_page = track_paging_;
+          // Scrolling by hand drops pending scrolls, as grabbing the
+          // scrollbar does.
+          scroll_to_row_ = -1;
+          scroll_to_commit_.clear();
+        }
+      }
+    }
     if (ImGui::BeginTable("table_scrolly", total_columns,
                           ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY |
                               ImGuiTableFlags_NoSavedSettings |
@@ -632,22 +735,23 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
                 std::trunc(wheel_rows_ + (wheel_rows_ > 0.0f ? 1e-3f : -1e-3f));
             if (rows != 0.0f) {
               wheel_rows_ -= rows;
-              // Wheel up (positive) scrolls toward the top. Step from the
-              // nearest row so leaving the bottom, which isn't row-aligned,
-              // lands on a row boundary.
-              double top_row = std::round(static_cast<double>(snapped) /
-                                          static_cast<double>(row_height)) -
-                               static_cast<double>(rows);
-              double target =
-                  std::clamp(top_row * static_cast<double>(row_height), 0.0,
-                             static_cast<double>(max_scroll));
-              ImGui::SetScrollY(static_cast<float>(target));
+              // Wheel up (positive) scrolls toward the top.
+              ImGui::SetScrollY(
+                  ScrollByRows(snapped, max_scroll, row_height, -rows));
             }
           }
           wheel_owned_ = true;
         } else {
           wheel_owned_ = false;
           wheel_rows_ = 0.0f;
+        }
+
+        // A page from a click on the scrollbar's track, see above.
+        if (track_page != 0) {
+          int rows = std::max(
+              1, static_cast<int>(ImGui::GetWindowHeight() / row_height));
+          ImGui::SetScrollY(
+              ScrollByRows(snapped, max_scroll, row_height, track_page * rows));
         }
       } else {
         ImGui::SetScrollY(0);
@@ -813,16 +917,20 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
           else if (ImGui::IsKeyPressed(ImGuiKey_End))
             ImGui::SetScrollY(max_scroll);
           else {
-            float delta = row_height;
+            // Scroll by whole rows, as the snap above would round anything
+            // else to the nearest row on the next frame, making the list
+            // jump. A page is the step PageUp / PageDown move the selection.
+            int rows = 1;
             if (ImGui::IsKeyPressed(ImGuiKey_PageUp) ||
                 ImGui::IsKeyPressed(ImGuiKey_PageDown))
-              delta =
-                  std::max(row_height, ImGui::GetWindowHeight() - row_height);
+              rows = std::max(
+                  1,
+                  static_cast<int>(ImGui::GetWindowHeight() / row_height) - 1);
             if (ImGui::IsKeyPressed(ImGuiKey_UpArrow) ||
                 ImGui::IsKeyPressed(ImGuiKey_PageUp))
-              ImGui::SetScrollY(std::max(0.0f, scroll_y - delta));
-            else
-              ImGui::SetScrollY(std::min(max_scroll, scroll_y + delta));
+              rows = -rows;
+            ImGui::SetScrollY(
+                ScrollByRows(scroll_y, max_scroll, row_height, rows));
           }
         }
 

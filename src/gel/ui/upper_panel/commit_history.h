@@ -156,6 +156,9 @@ class CommitHistory {
   bool wheel_owned_ = false;
   // Wheel input, in rows, not yet scrolled.
   float wheel_rows_ = 0.0f;
+  // The direction of a page by page scroll from a click on the scrollbar's
+  // track: -1 up, 1 down, 0 none.
+  int track_paging_ = 0;
   std::string info_message_;
 
   // The commits drawn disabled, see SetResetTarget().
