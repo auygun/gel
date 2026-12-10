@@ -5,10 +5,13 @@
 #include "base/file_reader.h"
 
 #include <fstream>
+#include <utility>
 
 #include "third_party/kaliber/base/thread_pool.h"
 
-FileReader::FileReader() : shared_(std::make_shared<Shared>()) {}
+FileReader::FileReader(std::function<void(bool)> busy_callback)
+    : busy_callback_(std::move(busy_callback)),
+      shared_(std::make_shared<Shared>()) {}
 
 FileReader::~FileReader() {
   // A read in progress stops at its next line.
@@ -29,8 +32,10 @@ void FileReader::Read(const std::filesystem::path& path) {
   int generation = NextGeneration();
   done_ = false;
   failed_ = false;
-  // The empty reply wakes the main loop, which may be asleep by the time the
-  // read finishes, to merge the lines.
+  // Also when the previous read is still busy, so the caller can tell which
+  // file is being read.
+  busy_ = true;
+  busy_callback_(true);
   base::ThreadPool::Get().PostTaskAndReply(
       HERE,
       [shared = shared_, generation, path]() {
@@ -55,7 +60,14 @@ void FileReader::Read(const std::filesystem::path& path) {
           shared->failed = failed;
         }
       },
-      [] {});
+      // On the main thread, whether or not Update() is still called. A read
+      // that was superseded or stopped, also by the destructor, leaves busy
+      // to the latest one and doesn't touch this object.
+      [this, shared = shared_, generation] {
+        std::scoped_lock lock(shared->lock);
+        if (generation == shared->generation)
+          ClearBusy();
+      });
 }
 
 void FileReader::Stop() {
@@ -65,6 +77,7 @@ void FileReader::Stop() {
   shared_->failed = false;
   done_ = true;
   failed_ = false;
+  ClearBusy();
 }
 
 void FileReader::Update() {
@@ -82,4 +95,10 @@ void FileReader::Update() {
     done_ = true;
     failed_ = failed;
   }
+}
+
+void FileReader::ClearBusy() {
+  if (!std::exchange(busy_, false))
+    return;
+  busy_callback_(false);
 }

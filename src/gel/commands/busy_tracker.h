@@ -14,8 +14,9 @@
 #include <utility>
 #include <vector>
 
-// The git commands running in the background, for the toolbar's busy spinner
-// and its tooltip. Git workers report their current command from their worker
+// The git commands running in the background, and other work shown like them
+// (e.g. reading a working tree file), for the toolbar's busy spinner and its
+// tooltip. Git workers report their current command from their worker
 // threads; the main thread reads the list once per frame.
 class BusyTracker {
  public:
@@ -24,10 +25,10 @@ class BusyTracker {
   BusyTracker(BusyTracker const&) = delete;
   BusyTracker& operator=(BusyTracker const&) = delete;
 
-  // Worker thread: |owner| runs |command|, replacing what it ran before.
+  // Any thread: |owner| runs |command|, replacing what it ran before.
   void Set(const void* owner, std::string command);
 
-  // Worker thread: |owner| no longer runs anything.
+  // Any thread: |owner| no longer runs anything.
   void Clear(const void* owner);
 
   // True while any command runs. Cheap enough to call every frame.
@@ -36,8 +37,9 @@ class BusyTracker {
   // Main thread: the running commands, in the order they started.
   std::vector<std::string> Commands() const;
 
-  // Main thread: |callback| is called from worker threads whenever a command
-  // starts or ends, to wake the main loop. Set before any command runs.
+  // Main thread: |callback| is called, also from worker threads, whenever a
+  // command starts or ends, to wake the main loop. Set before any command
+  // runs.
   void SetOnChanged(std::function<void()> callback) {
     on_changed_ = std::move(callback);
   }

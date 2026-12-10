@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <filesystem>
 
+#include "gel/commands/busy_tracker.h"
 #include "gel/git_repo.h"
 #include "gel/persistent_settings.h"
 #include "gel/ui/icons.h"
@@ -39,6 +40,13 @@ CommitTree::CommitTree(Delegate& delegate,
       settings_(settings),
       git_ls_tree_(busy_callback),
       git_show_file_(busy_callback),
+      // Listed with the git commands, like loading a blob with GitShowFile.
+      file_reader_([this](bool busy) {
+        if (busy)
+          BusyTracker::Get().Set(&file_reader_, reading_label_);
+        else
+          BusyTracker::Get().Clear(&file_reader_);
+      }),
       image_view_(graphics_delegate, std::move(busy_callback)),
       text_viewer_(*this, main_thread_busy),
       path_input_(
@@ -174,6 +182,7 @@ void CommitTree::SelectEntry(int index) {
 void CommitTree::LoadText(const TreeEntry& entry) {
   if (source_.unstaged) {
     from_work_tree_ = true;
+    reading_label_ = "read " + entry.path;
     file_reader_.Read(WorkTreePath(git_repo_.toplevel(), entry.path));
   } else {
     from_work_tree_ = false;

@@ -152,6 +152,9 @@ class CommitTree : public LowerPanel::View, public TextViewer::Delegate {
   GitLsTree git_ls_tree_;
   // The selected file's content: a blob from git, or a working tree file.
   GitShowFile git_show_file_;
+  // The working tree file being read, for the toolbar's list of what runs in
+  // the background.
+  std::string reading_label_;
   FileReader file_reader_;
   // The selected file's image, in place of its content while |showing_image_|.
   ImageView image_view_;

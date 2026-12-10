@@ -6,6 +6,7 @@
 #define BASE_FILE_READER_H
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -19,7 +20,10 @@
 // stops at its next line.
 class FileReader {
  public:
-  FileReader();
+  // |busy_callback| is called with true when each read starts, and with false
+  // once the latest one has read the file or is stopped, so the caller can
+  // keep the main loop drawing, and the lines merged as they are read.
+  explicit FileReader(std::function<void(bool)> busy_callback);
   ~FileReader();
 
   FileReader(FileReader const&) = delete;
@@ -63,7 +67,12 @@ class FileReader {
   // Starts a new read and returns its generation.
   int NextGeneration();
 
+  // Main thread: reports a read that is no longer busy, if one was.
+  void ClearBusy();
+
+  std::function<void(bool)> busy_callback_;
   std::shared_ptr<Shared> shared_;
+  bool busy_ = false;
   bool done_ = true;
   bool failed_ = false;
 };
