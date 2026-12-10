@@ -63,9 +63,9 @@ clang-tidy -p out/release <files>
 **Git command workers** (`commands/`) — Each worker (GitLog, GitDiff, GitLocalStatus, GitBlame, GitCatFile, GitDiffTree, GitRefs, GitPeelTags) inherits from `Git` base class which runs git as a subprocess in a background thread. Workers parse output incrementally and expose results via thread-safe double-buffers or locked fields. `GitCmdRunner` (`ui/git_cmd_runner.h`) handles interactive git operations (cherry-pick, revert, rebase, merge).
 
 **UI panels** (`ui/`) — Separate classes for each UI region:
-- `upper_panel/` — CommitHistory (table + graph), CommitContextMenu, CommitGraph
+- `upper_panel/` — CommitHistory (commit list on a `Table`, with the graph), CommitContextMenu, CommitGraph
 - `lower_panel/` — CommitDiff (file list + diff viewer), CommitSize (file tree + charts), BlameLookup
-- `modules/` — Reusable components: TextViewer (scrollable text with selection/search), MarkdownRenderer
+- `modules/` — Reusable components: TextViewer (scrollable text with selection/search), Table (scrollable table of selectable rows, steady with millions of rows), MarkdownRenderer
 - Top-level `ui/` — Toolbar, RepoMenu (the toolbar's hamburger menu), SettingsModal, HelpModal, GitOperationWindow, DirectoryBrowser, PopupModal, Style
 
 **Kaliber** (`third_party/kaliber/`) — Engine framework providing Platform abstraction, Renderer (Vulkan/OpenGL), ImGui backend integration, TaskRunner/ThreadPool, and utility types (Timer). See README file for details: `src/third_party/kaliber/README.md`.

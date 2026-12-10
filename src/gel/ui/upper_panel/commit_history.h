@@ -6,25 +6,27 @@
 #define GEL_UI_UPPER_PANEL_COMMIT_HISTORY_H
 
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "gel/commands/git_log.h"
 #include "gel/ui/commit_search_mode.h"
+#include "gel/ui/modules/table.h"
 #include "gel/ui/upper_panel/commit_context_menu.h"
 #include "gel/ui/upper_panel/commit_graph.h"
 #include "gel/ui/upper_panel/commit_modal.h"
 #include "gel/ui/upper_panel/reset_reachability.h"
 
 class GitCmdRunner;
-class GitLog;
 class GitRepo;
 class PersistentSettings;
 class RefDecorations;
 
 // Upper panel: scrollable table of commits (message, author, date).
-class CommitHistory {
+class CommitHistory : public Table::Delegate {
  public:
   class Delegate {
    public:
@@ -71,7 +73,7 @@ class CommitHistory {
   int visible_last() const { return visible_last_; }
 
   // Resets the scroll position to the top on the next frame.
-  void ResetScrollPos();
+  void ResetScrollPos() { table_.ResetScrollPos(); }
 
   // Select a commit by row index.
   void SelectCommit(int row, bool skip_record = false, bool user_click = false);
@@ -132,6 +134,8 @@ class CommitHistory {
   PersistentSettings& settings_;
   CommitModal commit_modal_;
 
+  Table table_;
+
   int selected_row_ = -1;
   bool unstaged_selected_ = false;
   bool staged_selected_ = false;
@@ -140,26 +144,19 @@ class CommitHistory {
   size_t scroll_search_offset_ = 0;
   int visible_first_ = -1;
   int visible_last_ = -1;
-  int scroll_to_row_ = -1;
-  int commit_count_ = 0;
 
   bool has_unstaged_changes_ = false;
   bool has_staged_changes_ = false;
 
-  bool reset_scroll_pos_ = false;
   CommitGraph graph_;
 
   bool tag_tooltip_suppressed_ = false;
-  // Scroll distance not yet applied while autoscrolling a label drag.
-  float autoscroll_remainder_ = 0.0f;
-  // Whether the table had the mouse wheel when ImGui handled it this frame.
-  bool wheel_owned_ = false;
-  // Wheel input, in rows, not yet scrolled.
-  float wheel_rows_ = 0.0f;
-  // The direction of a page by page scroll from a click on the scrollbar's
-  // track: -1 up, 1 down, 0 none.
-  int track_paging_ = 0;
   std::string info_message_;
+
+  // Valid during Update(), for the table's delegate methods.
+  std::span<const GitLog::CommitInfo> commits_;
+  const SearchRowStates* search_row_state_ = nullptr;
+  bool any_tag_hovered_ = false;
 
   // The commits drawn disabled, see SetResetTarget().
   ResetReachability reset_reachability_;
@@ -180,6 +177,20 @@ class CommitHistory {
   std::vector<HistoryEntry> selection_history_;
   int history_index_ = -1;
   bool restoring_selection_ = false;
+
+  // Table::Delegate implementation.
+  int GetSelectedRow() const override { return selected_row_; }
+  void OnRowSelected(int row, bool user_click) override;
+  void RenderRow(const Table::RowContext& row) override;
+  bool OnLeftRightKey(int direction) override;
+  bool AutoscrollsDuringDrag(const ImGuiPayload& payload) const override;
+  void OnUserScroll() override;
+  void UpdateScrollTarget() override;
+
+  // Draw the rows of RenderRow().
+  void RenderUnstagedRow(const Table::RowContext& row);
+  void RenderStagedRow(const Table::RowContext& row);
+  void RenderCommitRow(const Table::RowContext& row);
 
   // Force-moves a tag or branch to |commit|.
   void MoveRef(bool is_tag, const std::string& name, const std::string& commit);

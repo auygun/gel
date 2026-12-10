@@ -169,6 +169,8 @@ executable("gel") {
     "ui/modules/path_tree.h",
     "ui/modules/search_bar.cc",
     "ui/modules/search_bar.h",
+    "ui/modules/table.cc",
+    "ui/modules/table.h",
     "ui/modules/text_viewer.cc",
     "ui/modules/text_viewer.h",
     "ui/modules/text_viewer_search.cc",
