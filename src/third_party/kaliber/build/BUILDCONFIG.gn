@@ -11,7 +11,24 @@ declare_args() {
 
   # Useful for tools like 'ccache' and 'icecc' to speed up compilation.
   compile_preprocess = ""
+
+  # How many symbols to put in the binary:
+  #   0: None. The binary is stripped.
+  #   1: The symbol table, so stack traces show function names. No debug info.
+  #   2: Full debug info, with line numbers and variables.
+  # -1 picks 2 for debug builds and 0 for release builds.
+  symbol_level = -1
 }
+
+if (symbol_level == -1) {
+  if (is_debug) {
+    symbol_level = 2
+  } else {
+    symbol_level = 0
+  }
+}
+assert(symbol_level >= 0 && symbol_level <= 2,
+       "symbol_level must be -1, 0, 1 or 2")
 
 if (compile_preprocess == "" &&
     exec_script("check_binary.py", [ "ccache" ], "value") == 1) {
@@ -51,6 +68,7 @@ if (current_cpu == "") {
 # Set defaults
 _default_config = [
   "//src/third_party/kaliber/build:default",
+  "//src/third_party/kaliber/build:symbols",
   "//src/third_party/kaliber/build:warnings",
 ]
 

@@ -74,6 +74,50 @@ config("default") {
   include_dirs = [ "//src" ]
 }
 
+# Symbols and debug info, as set by the symbol_level build argument.
+config("symbols") {
+  cflags = []
+  ldflags = []
+  if (is_win) {
+    if (symbol_level == 2) {
+      # Produce obj files that contain full symbolic debugging information.
+      cflags += [ "/Z7" ]
+    }
+    if (symbol_level > 0) {
+      if (is_debug) {
+        # Reference the debug symbols in the obj files instead of copying them
+        # into the PDB file.
+        ldflags += [ "/DEBUG:FASTLINK" ]
+      } else {
+        # Write a self-contained PDB file, holding only the public symbols at
+        # symbol_level 1. /DEBUG turns on incremental linking, which the
+        # linker would ignore with a warning, as /OPT:REF and /LTCG rule it
+        # out.
+        ldflags += [
+          "/DEBUG:FULL",
+          "/INCREMENTAL:NO",
+        ]
+      }
+    }
+  } else {
+    if (symbol_level == 2) {
+      cflags += [ "-g" ]  # Debug symbols.
+    }
+    if (symbol_level == 0) {
+      if (is_mac) {
+        # Strip debug info and local symbols. ld64 has no option to strip the
+        # global ones.
+        ldflags += [
+          "-Wl,-S",
+          "-Wl,-x",
+        ]
+      } else {
+        ldflags += [ "-s" ]  # Strip symbols.
+      }
+    }
+  }
+}
+
 config("debug") {
   defines = [ "_DEBUG" ]
 
@@ -85,17 +129,10 @@ config("debug") {
       "/Od",  # Disable optimizations.
       "/fp:precise",  # Floating points are predictable.
       "/MTd",  # Link the debug run-time libraries statically.
-      "/Z7",  # Produce obj files that contain full symbolic debugging
-              # information.
     ]
-    ldflags = [ "/DEBUG:FASTLINK" ]  # Reference the debug symbols in the obj
-                                     # files instead of a PDB file.
   } else {
-    cflags = [
-      "-g",  # Debug symbols.
-      # TODO: This makes it hard to step through code on Linux.
-      # "-Og",  # Optimizations that works well with debugger.
-    ]
+    # TODO: This makes it hard to step through code on Linux.
+    # cflags = [ "-Og" ]  # Optimizations that works well with debugger.
 
     if (is_linux) {
       # Enable cheap precondition checks in libstdc++ (bounds checks etc.).
@@ -148,10 +185,7 @@ config("release") {
         "-fdata-sections",
         "-ffunction-sections",
       ]
-      ldflags = [
-        "-Wl,--gc-sections",
-        "-s",  # Strip symbols.
-      ]
+      ldflags = [ "-Wl,--gc-sections" ]
     }
 
     if (is_linux) {

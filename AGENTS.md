@@ -22,7 +22,7 @@ ninja -C out/debug
 ./out/release/gel
 ```
 
-Build arguments are declared in `src/third_party/kaliber/build/BUILDCONFIG.gn`. Key args: `is_debug` (default false), `cc`, `cxx`, `compile_preprocess` (auto-detects ccache).
+Build arguments are declared in `src/third_party/kaliber/build/BUILDCONFIG.gn`. Key args: `is_debug` (default false), `symbol_level` (0 stripped, 1 symbol table, 2 full debug info; default 2 for debug, 0 for release), `cc`, `cxx`, `compile_preprocess` (auto-detects ccache).
 
 There is no test suite. Verify changes by building and running the application.
 
