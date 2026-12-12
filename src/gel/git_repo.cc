@@ -81,3 +81,17 @@ std::filesystem::path WorkTreePath(const std::filesystem::path& toplevel,
          std::filesystem::path(std::u8string_view(
              reinterpret_cast<const char8_t*>(path.data()), path.size()));
 }
+
+std::vector<std::string> TopLevelPathspecs(
+    const std::filesystem::path& toplevel,
+    const std::vector<std::string>& pathspecs) {
+  if (toplevel.empty())
+    return pathspecs;
+  auto prefix =
+      std::filesystem::relative(std::filesystem::current_path(), toplevel);
+  std::vector<std::string> result;
+  result.reserve(pathspecs.size());
+  for (auto& p : pathspecs)
+    result.push_back((prefix / p).string());
+  return result;
+}

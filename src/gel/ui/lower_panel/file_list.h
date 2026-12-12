@@ -82,7 +82,6 @@ class FileList {
   void SetAllDirsOpen(bool open);
 
   void Reset();
-  void RevertAll();
 
   // Returns the parent hashes of |commit| in order, read from the diff. Empty
   // if the diff is not showing |commit| (yet).

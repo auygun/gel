@@ -77,7 +77,6 @@ class CommitDiff : public LowerPanel::View,
 
   // Resets the panel state (called when new diff data arrives).
   void Reset();
-  void RevertAll();
 
   // Scrolls the diff content to the top.
   void ScrollToTop();

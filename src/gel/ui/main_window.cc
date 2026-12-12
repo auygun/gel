@@ -651,7 +651,39 @@ void MainWindow::OnCommitSelected(const std::string& commit,
 }
 
 void MainWindow::OnRevertAllRequested() {
-  commit_diff_.RevertAll();
+  // Reverts the paths rather than the files the diff lists, which is only
+  // loaded in the diff view, so it can still list the files of the previously
+  // selected commit, or only some of the unstaged ones while it loads. Both
+  // commands take the whole working tree, so no list of thousands of paths
+  // exceeds the command line's length limit.
+  bool tracked = git_status_.has_tracked_unstaged();
+  bool untracked = git_status_.has_untracked();
+  if (!tracked && !untracked)
+    return;
+  std::vector<std::string> pathspecs =
+      git_status_.HasPathFilter()
+          ? TopLevelPathspecs(git_repo_.toplevel(), git_status_.path_filter())
+          : std::vector<std::string>{"."};
+  popup_modal_.ShowConfirmation(
+      "Revert Changes?", "Revert all unstaged changes? They will be lost.",
+      [this, tracked, untracked, pathspecs = std::move(pathspecs)]() {
+        auto args = [&](std::vector<std::string> cmd) {
+          cmd.emplace_back("--");
+          cmd.insert(cmd.end(), pathspecs.begin(), pathspecs.end());
+          return cmd;
+        };
+        // git checkout fails, changing nothing, if there are no tracked
+        // files under a pathspec, so it runs only when there are tracked
+        // files to revert, and first, so that its failure doesn't leave the
+        // untracked files deleted.
+        if (tracked) {
+          if (runner_.Run(args({"checkout"}), RefreshScope::kLocal) &&
+              untracked)
+            runner_.RunNext(args({"clean", "-f"}));
+        } else {
+          runner_.Run(args({"clean", "-f"}), RefreshScope::kLocal);
+        }
+      });
 }
 
 void MainWindow::OnResetToCommitRequested(const std::string& mode,

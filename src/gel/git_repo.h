@@ -34,4 +34,10 @@ class GitRepo {
 std::filesystem::path WorkTreePath(const std::filesystem::path& toplevel,
                                    const std::string& path);
 
+// |pathspecs|, relative to the current directory, made relative to |toplevel|
+// for a git command run with -C <toplevel>. Unchanged if |toplevel| is empty.
+std::vector<std::string> TopLevelPathspecs(
+    const std::filesystem::path& toplevel,
+    const std::vector<std::string>& pathspecs);
+
 #endif  // GEL_GIT_REPO_H

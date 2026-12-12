@@ -477,17 +477,10 @@ void GitDiff::OnFinished(Exec::Status status, int result) {
                    {"ls-files", "--others", "--exclude-standard"});
     if (!path_filter_worker_.empty()) {
       ls_args.emplace_back("--");
-      if (!toplevel_.empty()) {
-        // Path filter entries are cwd-relative but -C <toplevel> makes git
-        // interpret them relative to the repo root. Convert them.
-        auto prefix = std::filesystem::relative(std::filesystem::current_path(),
-                                                toplevel_);
-        for (auto& p : path_filter_worker_)
-          ls_args.push_back((prefix / p).string());
-      } else {
-        ls_args.insert(ls_args.end(), path_filter_worker_.begin(),
-                       path_filter_worker_.end());
-      }
+      // Path filter entries are cwd-relative but -C <toplevel> makes git
+      // interpret them relative to the repo root. Convert them.
+      auto pathspecs = TopLevelPathspecs(toplevel_, path_filter_worker_);
+      ls_args.insert(ls_args.end(), pathspecs.begin(), pathspecs.end());
     }
     if (ls.Start(ls_args)) {
       while (ls.Poll()) {

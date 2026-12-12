@@ -25,6 +25,7 @@ class GitLocalStatus final : public Git {
   void SetPathFilter(std::vector<std::string> args);
   void ClearPathFilter() { path_filter_.clear(); }
   bool HasPathFilter() const { return !path_filter_.empty(); }
+  const std::vector<std::string>& path_filter() const { return path_filter_; }
 
   // Start a local changes check.
   bool Run();
@@ -33,20 +34,26 @@ class GitLocalStatus final : public Git {
   // Swaps results from the worker thread into the main-thread accessors below.
   bool Update();
 
-  bool has_unstaged() const { return has_unstaged_; }
+  bool has_unstaged() const { return has_tracked_unstaged_ || has_untracked_; }
+  // Unstaged changes split into those to tracked files, unmerged ones
+  // included, and untracked files.
+  bool has_tracked_unstaged() const { return has_tracked_unstaged_; }
+  bool has_untracked() const { return has_untracked_; }
   bool has_staged() const { return has_staged_; }
 
  private:
   std::vector<std::string> path_filter_;
 
   // Main-thread state, updated by Update().
-  bool has_unstaged_ = false;
+  bool has_tracked_unstaged_ = false;
+  bool has_untracked_ = false;
   bool has_staged_ = false;
 
   // Worker-thread state, protected by result_lock_.
   std::mutex result_lock_;
   bool has_result_ = false;
-  bool result_has_unstaged_ = false;
+  bool result_has_tracked_unstaged_ = false;
+  bool result_has_untracked_ = false;
   bool result_has_staged_ = false;
 
   void OnStarted() final;

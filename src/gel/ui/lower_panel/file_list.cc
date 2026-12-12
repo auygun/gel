@@ -66,15 +66,6 @@ void FileList::Reset() {
   tree_.Clear();
 }
 
-void FileList::RevertAll() {
-  auto files = git_diff_.GetFileList();
-  int count = static_cast<int>(files.size());
-  multi_selection_.Clear();
-  for (int i = 0; i < count; i++)
-    multi_selection_.SetItemSelected(static_cast<ImGuiID>(i), true);
-  PrepareRevert();
-}
-
 std::vector<std::string> FileList::GetCommitParents(
     const std::string& commit) const {
   // Taken from the diff header rather than the log, whose parents are

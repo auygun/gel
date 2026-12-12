@@ -96,10 +96,6 @@ void CommitDiff::Reset() {
   diff_content_.Reset();
 }
 
-void CommitDiff::RevertAll() {
-  file_list_.RevertAll();
-}
-
 void CommitDiff::ScrollToTop() {
   diff_content_.ScrollToTop();
   file_list_.SetSelectedFile(-1, true);

@@ -31,13 +31,15 @@ bool GitLocalStatus::Update() {
   if (!has_result_)
     return false;
   has_result_ = false;
-  has_unstaged_ = result_has_unstaged_;
+  has_tracked_unstaged_ = result_has_tracked_unstaged_;
+  has_untracked_ = result_has_untracked_;
   has_staged_ = result_has_staged_;
   return true;
 }
 
 void GitLocalStatus::OnStarted() {
-  result_has_unstaged_ = false;
+  result_has_tracked_unstaged_ = false;
+  result_has_untracked_ = false;
   result_has_staged_ = false;
 }
 
@@ -52,12 +54,14 @@ void GitLocalStatus::OnOutput(std::string line) {
       x == 'U' || y == 'U' || (x == 'A' && y == 'A') || (x == 'D' && y == 'D');
 
   if (is_conflict) {
-    result_has_unstaged_ = true;
+    result_has_tracked_unstaged_ = true;
+  } else if (y == '?') {
+    result_has_untracked_ = true;
   } else {
-    if (x != ' ' && x != '?')
+    if (x != ' ')
       result_has_staged_ = true;
     if (y != ' ')
-      result_has_unstaged_ = true;
+      result_has_tracked_unstaged_ = true;
   }
 }
 
