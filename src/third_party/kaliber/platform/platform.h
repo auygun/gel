@@ -296,10 +296,16 @@ class Platform {
 };
 
 #if defined(OS_LINUX)
+// The user's XDG data directory: $XDG_DATA_HOME, or ~/.local/share without it.
+// Empty if neither can be determined.
+std::filesystem::path GetXdgDataHome();
+
 // Install a .desktop file and PNG icon to the user's local XDG data directory
 // so that desktop environments can display the app icon.
 void InstallDesktopEntry(std::span<const unsigned char> icon_data);
 void UninstallDesktopEntry();
+// True if the .desktop file is installed.
+bool IsDesktopEntryInstalled();
 #endif
 
 }  // namespace eng

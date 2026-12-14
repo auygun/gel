@@ -4,12 +4,20 @@
 #include <span>
 
 #include "third_party/kaliber/base/log.h"
+#include "third_party/kaliber/platform/platform.h"
 
 namespace eng {
 
 namespace {
 
-std::filesystem::path GetXdgDataDir() {
+std::filesystem::path GetDesktopFilePath(
+    const std::filesystem::path& data_dir) {
+  return data_dir / "applications" / "gel.desktop";
+}
+
+}  // namespace
+
+std::filesystem::path GetXdgDataHome() {
   namespace fs = std::filesystem;
   const char* xdg = std::getenv("XDG_DATA_HOME");
   if (xdg && xdg[0] != '\0')
@@ -20,12 +28,10 @@ std::filesystem::path GetXdgDataDir() {
   return {};
 }
 
-}  // namespace
-
 void InstallDesktopEntry(std::span<const unsigned char> icon_data) {
   namespace fs = std::filesystem;
 
-  fs::path data_dir = GetXdgDataDir();
+  fs::path data_dir = GetXdgDataHome();
   if (data_dir.empty()) {
     DLOG(0) << "Could not determine XDG data directory.";
     return;
@@ -53,7 +59,7 @@ void InstallDesktopEntry(std::span<const unsigned char> icon_data) {
 
   // Install .desktop file.
   fs::path app_dir = data_dir / "applications";
-  fs::path desktop_path = app_dir / "gel.desktop";
+  fs::path desktop_path = GetDesktopFilePath(data_dir);
   {
     std::error_code ec;
     fs::create_directories(app_dir, ec);
@@ -86,7 +92,7 @@ void InstallDesktopEntry(std::span<const unsigned char> icon_data) {
 void UninstallDesktopEntry() {
   namespace fs = std::filesystem;
 
-  fs::path data_dir = GetXdgDataDir();
+  fs::path data_dir = GetXdgDataHome();
   if (data_dir.empty()) {
     DLOG(0) << "Could not determine XDG data directory.";
     return;
@@ -100,11 +106,18 @@ void UninstallDesktopEntry() {
   else if (ec)
     DLOG(0) << "Failed to remove " << icon_path << ": " << ec.message();
 
-  fs::path desktop_path = data_dir / "applications" / "gel.desktop";
+  fs::path desktop_path = GetDesktopFilePath(data_dir);
   if (fs::remove(desktop_path, ec))
     DLOG(0) << "Removed " << desktop_path;
   else if (ec)
     DLOG(0) << "Failed to remove " << desktop_path << ": " << ec.message();
+}
+
+bool IsDesktopEntryInstalled() {
+  std::filesystem::path data_dir = GetXdgDataHome();
+  std::error_code ec;
+  return !data_dir.empty() &&
+         std::filesystem::is_regular_file(GetDesktopFilePath(data_dir), ec);
 }
 
 }  // namespace eng

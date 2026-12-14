@@ -517,14 +517,15 @@ reverts them.
   `icons/hicolor/256x256/apps/gel.png` to `~/.local/share` (or
   `$XDG_DATA_HOME`). The entry starts the `gel` binary it was installed from,
   so install it again after moving that binary. **Uninstall** removes both
-  files.
+  files. A check mark shows that it is installed.
 - **Bash completion** (Linux) -- **(Re)Install** lets **Tab** complete a `gel`
   command in bash: branch and tag names, common `git log` options, and paths
-  after `--`. It writes the script to
-  `~/.local/share/bash-completion/completions/gel`, where your distribution's
-  `bash-completion` package loads it from. Without that package, add
-  `source ~/.local/share/bash-completion/completions/gel` to `~/.bashrc`.
-  **Uninstall** removes the script.
+  after `--`. It writes the script to `bash-completion/completions/gel` in
+  `~/.local/share` (or `$XDG_DATA_HOME`), where your distribution's
+  `bash-completion` package loads it from. Without that package, source it
+  from `~/.bashrc`, e.g.
+  `source ~/.local/share/bash-completion/completions/gel`. **Uninstall**
+  removes the script. A check mark shows that it is installed.
 
 Settings, window size and panel sizes are saved in:
 

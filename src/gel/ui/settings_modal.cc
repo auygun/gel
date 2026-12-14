@@ -38,6 +38,22 @@ PendingFont ToPendingFont(const eng::Platform::FontInfo& font) {
 // addition to the graph/subject column.
 constexpr size_t kMaxTableColumns = 6;
 
+#if defined(OS_LINUX)
+// Where the bash-completion package looks for a user's completion scripts.
+std::filesystem::path GetBashCompletionPath() {
+  std::filesystem::path data_dir = eng::GetXdgDataHome();
+  if (data_dir.empty())
+    return {};
+  return data_dir / "bash-completion" / "completions" / "gel";
+}
+
+bool IsBashCompletionInstalled() {
+  std::filesystem::path path = GetBashCompletionPath();
+  std::error_code ec;
+  return !path.empty() && std::filesystem::is_regular_file(path, ec);
+}
+#endif
+
 }  // namespace
 
 SettingsModal::SettingsModal(GraphicsDelegate& graphics_delegate)
@@ -67,6 +83,11 @@ void SettingsModal::Open(PersistentSettings& settings,
   settings_show_line_numbers_ = settings.show_line_numbers;
   settings_commit_graph_max_lanes_ = settings.commit_graph_max_lanes;
   settings_display_backend_ = settings.display_backend;
+#if defined(OS_LINUX)
+  // Installed earlier, or removed since, outside this dialog too.
+  desktop_entry_installed_ = eng::IsDesktopEntryInstalled();
+  bash_completion_installed_ = IsBashCompletionInstalled();
+#endif
   fonts_ = &fonts;
   settings_font_index_ = 0;
   if (settings.font_name[0] != '\0') {
@@ -531,12 +552,12 @@ SettingsModalResult SettingsModal::Update(PersistentSettings& settings,
     ImGui::Separator();
     if (ImGui::Button("(Re)Install")) {
       eng::InstallDesktopEntry(kIconData);
-      desktop_entry_installed_ = true;
+      desktop_entry_installed_ = eng::IsDesktopEntryInstalled();
     }
     ImGui::SameLine();
     if (ImGui::Button("Uninstall")) {
       eng::UninstallDesktopEntry();
-      desktop_entry_installed_ = false;
+      desktop_entry_installed_ = eng::IsDesktopEntryInstalled();
     }
     ImGui::SameLine();
     ImGui::TextUnformatted(desktop_entry_installed_
@@ -546,12 +567,12 @@ SettingsModalResult SettingsModal::Update(PersistentSettings& settings,
       ImGui::PushID("bash_completion");
       if (ImGui::Button("(Re)Install")) {
         InstallBashCompletion();
-        bash_completion_installed_ = true;
+        bash_completion_installed_ = IsBashCompletionInstalled();
       }
       ImGui::SameLine();
       if (ImGui::Button("Uninstall")) {
         UninstallBashCompletion();
-        bash_completion_installed_ = false;
+        bash_completion_installed_ = IsBashCompletionInstalled();
       }
       ImGui::SameLine();
       ImGui::TextUnformatted(bash_completion_installed_
@@ -673,20 +694,18 @@ SettingsModalResult SettingsModal::Update(PersistentSettings& settings,
 void SettingsModal::InstallBashCompletion() {
   namespace fs = std::filesystem;
 
-  const char* home = std::getenv("HOME");
-  if (!home)
+  fs::path path = GetBashCompletionPath();
+  if (path.empty())
     return;
 
-  fs::path dir =
-      fs::path(home) / ".local" / "share" / "bash-completion" / "completions";
   std::error_code ec;
-  fs::create_directories(dir, ec);
+  fs::create_directories(path.parent_path(), ec);
   if (ec) {
-    DLOG(0) << "Failed to create " << dir << ": " << ec.message();
+    DLOG(0) << "Failed to create " << path.parent_path() << ": "
+            << ec.message();
     return;
   }
 
-  fs::path path = dir / "gel";
   std::ofstream file(path);
   if (!file) {
     DLOG(0) << "Failed to write " << path;
@@ -699,12 +718,10 @@ void SettingsModal::InstallBashCompletion() {
 void SettingsModal::UninstallBashCompletion() {
   namespace fs = std::filesystem;
 
-  const char* home = std::getenv("HOME");
-  if (!home)
+  fs::path path = GetBashCompletionPath();
+  if (path.empty())
     return;
 
-  fs::path path = fs::path(home) / ".local" / "share" / "bash-completion" /
-                  "completions" / "gel";
   std::error_code ec;
   if (fs::remove(path, ec))
     DLOG(0) << "Removed " << path;
