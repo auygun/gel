@@ -192,16 +192,19 @@ void RenderTagMenuItems(
   ImGuiID create_id = win->GetID("##create_tag");
   ImGuiID saved_active = g.ActiveId;
 
+  // Not "v1" if a branch is named so too, which checkout would take.
+  std::string rev =
+      ref_decorations.RevisionName(GitRefs::Ref::Kind::kTag, tag_name);
   bool busy = runner.IsBusy();
   if (ImGui::MenuItem("Checkout (detached)", nullptr, false, !busy))
-    runner.Run({"checkout", tag_name});
+    runner.Run({"checkout", "--detach", rev});
   if (ImGui::BeginMenu("Reset", !runner.IsCommandBusy())) {
     if (ImGui::MenuItem("Soft"))
-      runner.Run({"reset", "--soft", tag_name});
+      runner.Run({"reset", "--soft", rev});
     if (ImGui::MenuItem("Mixed"))
-      runner.Run({"reset", "--mixed", tag_name});
+      runner.Run({"reset", "--mixed", rev});
     if (ImGui::MenuItem("Hard"))
-      runner.Run({"reset", "--hard", tag_name});
+      runner.Run({"reset", "--hard", rev});
     ImGui::EndMenu();
   }
   // Known once "git remote" has listed them, so nothing is disabled before.
@@ -227,7 +230,7 @@ void RenderTagMenuItems(
   if (ImGui::MenuItem("Copy tag name"))
     ImGui::SetClipboardText(tag_name.c_str());
   if (ImGui::MenuItem("Open in new window"))
-    open_in_new_window(tag_name);
+    open_in_new_window(rev);
   ImGui::Separator();
   float input_area_top = ImGui::GetCursorScreenPos().y;
   ImGui::BeginDisabled(busy);
@@ -309,6 +312,7 @@ namespace {
 // "create branch" input of the |upstream| submenu, unused if it is empty.
 void RenderBranchMenuItemsImpl(
     GitCmdRunner& runner,
+    const RefDecorations& ref_decorations,
     const std::string& branch_name,
     bool is_remote,
     bool is_head,
@@ -328,28 +332,34 @@ void RenderBranchMenuItemsImpl(
   // Save input focus state before submenus that might steal it.
   ImGuiID saved_active = g.ActiveId;
 
+  // Not "v1" if a tag is named so too, which git would take. Checkout takes
+  // the branch, and checking out a full name would detach HEAD.
+  std::string rev =
+      ref_decorations.RevisionName(is_remote ? GitRefs::Ref::Kind::kRemoteBranch
+                                             : GitRefs::Ref::Kind::kBranch,
+                                   branch_name);
   bool busy = runner.IsBusy();
   if (ImGui::MenuItem("Checkout", nullptr, false,
                       !busy && !is_head && !is_remote))
     runner.Run({"checkout", branch_name});
   if (ImGui::MenuItem("Rebase", nullptr, false, !busy && !is_head))
-    runner.Run({"rebase", branch_name});
+    runner.Run({"rebase", rev});
   if (ImGui::BeginMenu("Merge", !busy && !is_head)) {
     if (ImGui::MenuItem("Merge"))
-      runner.Run({"merge", branch_name});
+      runner.Run({"merge", rev});
     if (ImGui::MenuItem("No-ff"))
-      runner.Run({"merge", "--no-ff", branch_name});
+      runner.Run({"merge", "--no-ff", rev});
     if (ImGui::MenuItem("FF-only"))
-      runner.Run({"merge", "--ff-only", branch_name});
+      runner.Run({"merge", "--ff-only", rev});
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Reset", !runner.IsCommandBusy())) {
     if (ImGui::MenuItem("Soft"))
-      runner.Run({"reset", "--soft", branch_name});
+      runner.Run({"reset", "--soft", rev});
     if (ImGui::MenuItem("Mixed"))
-      runner.Run({"reset", "--mixed", branch_name});
+      runner.Run({"reset", "--mixed", rev});
     if (ImGui::MenuItem("Hard"))
-      runner.Run({"reset", "--hard", branch_name});
+      runner.Run({"reset", "--hard", rev});
     ImGui::EndMenu();
   }
   if (!upstream.empty()) {
@@ -358,10 +368,10 @@ void RenderBranchMenuItemsImpl(
       // Renaming remote-tracking branches is disabled, so their rename input
       // stays empty.
       char no_rename[1] = {};
-      RenderBranchMenuItemsImpl(runner, upstream, true, false, {}, no_rename,
-                                sizeof(no_rename), upstream_create_buf,
-                                upstream_create_buf_size, nullptr, 0,
-                                open_in_new_window, confirm);
+      RenderBranchMenuItemsImpl(runner, ref_decorations, upstream, true, false,
+                                {}, no_rename, sizeof(no_rename),
+                                upstream_create_buf, upstream_create_buf_size,
+                                nullptr, 0, open_in_new_window, confirm);
       ImGui::EndMenu();
     }
   }
@@ -376,7 +386,7 @@ void RenderBranchMenuItemsImpl(
   if (ImGui::MenuItem("Copy branch name"))
     ImGui::SetClipboardText(branch_name.c_str());
   if (ImGui::MenuItem("Open in new window"))
-    open_in_new_window(branch_name);
+    open_in_new_window(rev);
   ImGui::Separator();
   float input_area_top = ImGui::GetCursorScreenPos().y;
   ImGui::BeginDisabled(is_remote || busy);
@@ -395,11 +405,11 @@ void RenderBranchMenuItemsImpl(
   if (ImGui::InputTextWithHint("##create_branch", "New branch name", create_buf,
                                create_buf_size,
                                ImGuiInputTextFlags_EnterReturnsTrue)) {
-    CreateRef(runner, confirm, "branch", create_buf, branch_name);
+    CreateRef(runner, confirm, "branch", create_buf, rev);
   }
   ImGui::SameLine();
   if (ImGui::Button("Create branch"))
-    CreateRef(runner, confirm, "branch", create_buf, branch_name);
+    CreateRef(runner, confirm, "branch", create_buf, rev);
   ImGui::EndDisabled();
   // Close child submenus when the mouse is in the input/button area
   // so they don't block hover and click on the controls.
@@ -421,6 +431,7 @@ void RenderBranchMenuItemsImpl(
 
 void RenderBranchMenuItems(
     GitCmdRunner& runner,
+    const RefDecorations& ref_decorations,
     const std::string& branch_name,
     bool is_remote,
     bool is_head,
@@ -428,11 +439,11 @@ void RenderBranchMenuItems(
     BranchMenuInputs& inputs,
     const std::function<void(const std::string&)>& open_in_new_window,
     const ConfirmFn& confirm) {
-  RenderBranchMenuItemsImpl(runner, branch_name, is_remote, is_head, upstream,
-                            inputs.rename, sizeof(inputs.rename), inputs.create,
-                            sizeof(inputs.create), inputs.upstream_create,
-                            sizeof(inputs.upstream_create), open_in_new_window,
-                            confirm);
+  RenderBranchMenuItemsImpl(
+      runner, ref_decorations, branch_name, is_remote, is_head, upstream,
+      inputs.rename, sizeof(inputs.rename), inputs.create,
+      sizeof(inputs.create), inputs.upstream_create,
+      sizeof(inputs.upstream_create), open_in_new_window, confirm);
 }
 
 void CommitContextMenu::RenderBranchMenu(int index,
@@ -454,7 +465,7 @@ void CommitContextMenu::RenderBranchMenu(int index,
     // Remote-tracking branches are on their own label.
     const std::string& upstream =
         is_remote ? std::string() : ref_decorations_.GetUpstream(branch_name);
-    RenderBranchMenuItems(runner_, branch_name, is_remote,
+    RenderBranchMenuItems(runner_, ref_decorations_, branch_name, is_remote,
                           branch_name == head_branch, upstream, branch_inputs_,
                           open_in_new_window_, confirm_);
     ImGui::EndPopup();

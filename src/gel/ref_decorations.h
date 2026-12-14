@@ -58,6 +58,14 @@ class RefDecorations {
   // shown on a commit.
   bool IsAnnotatedTag(const std::string& name) const;
 
+  // Ref |name| of |kind|, short as listed, as a revision for git commands:
+  // |name|, or the full ref name if a ref of another kind has the same short
+  // name, which git could take instead (e.g. tag "v1" rather than branch
+  // "v1"). The full name only when needed, as git puts the name as given in
+  // messages, e.g. "Merge branch 'refs/heads/v1'".
+  std::string RevisionName(GitRefs::Ref::Kind kind,
+                           const std::string& name) const;
+
   // The checked-out branch, empty when HEAD is detached.
   const std::string& head_branch() const { return head_branch_; }
 

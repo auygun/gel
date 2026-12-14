@@ -98,6 +98,23 @@ bool RefDecorations::IsAnnotatedTag(const std::string& name) const {
          peeled->second != ref->second.object;
 }
 
+std::string RefDecorations::RevisionName(Ref::Kind kind,
+                                         const std::string& name) const {
+  constexpr std::pair<Ref::Kind, const char*> kPrefixes[] = {
+      {Ref::Kind::kTag, "refs/tags/"},
+      {Ref::Kind::kBranch, "refs/heads/"},
+      {Ref::Kind::kRemoteBranch, "refs/remotes/"}};
+  const char* prefix = nullptr;
+  bool ambiguous = false;
+  for (const auto& [k, p] : kPrefixes) {
+    if (k == kind)
+      prefix = p;
+    else if (refs_.contains({k, name}))
+      ambiguous = true;
+  }
+  return ambiguous && prefix ? prefix + name : name;
+}
+
 const RefDecorations::Decoration* RefDecorations::Find(
     const std::string& commit) const {
   if (decorations_.empty())

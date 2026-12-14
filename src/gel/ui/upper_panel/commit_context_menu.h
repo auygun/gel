@@ -46,6 +46,7 @@ struct BranchMenuInputs {
 // submenu with the same items for it.
 void RenderBranchMenuItems(
     GitCmdRunner& runner,
+    const RefDecorations& ref_decorations,
     const std::string& branch_name,
     bool is_remote,
     bool is_head,

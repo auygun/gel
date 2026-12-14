@@ -519,7 +519,7 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
               ImGui::Separator();
             }
             RenderBranchMenuItems(
-                runner_, branch, false, is_current,
+                runner_, ref_decorations_, branch, false, is_current,
                 ref_decorations_.GetUpstream(branch), branch_inputs_,
                 [this](const std::string& b) {
                   delegate_.OnBranchSwitchRequested(b);
