@@ -6,6 +6,7 @@
 #define GEL_UI_UTILS_H
 
 #include <cstddef>
+#include <string>
 
 struct ColoredLine;
 struct ImDrawList;
@@ -25,6 +26,15 @@ void InputTextPrimaryPaste(char* buf, size_t buf_size);
 // immediately after ImGui::InputText(). With |secret| (a password field),
 // Copy and Cut are disabled, as ImGui does for their shortcuts.
 void InputTextContextMenu(char* buf, size_t buf_size, bool secret = false);
+// The same for an InputText on a std::string (see InputTextMultiline()), which
+// Paste grows to fit, rather than doing nothing when the text doesn't fit.
+void InputTextContextMenu(std::string& str);
+
+// ImGui::InputTextMultiline() on a std::string, which grows to fit the text,
+// so typing and pasting are not cut off at a fixed size.
+bool InputTextMultiline(const char* label,
+                        std::string& str,
+                        const ImVec2& size);
 
 // Shows a delayed tooltip for the last ImGui item. Tracks hover state via
 // |any_hovered|. When |tooltip_suppressed| is true (e.g. after a click),

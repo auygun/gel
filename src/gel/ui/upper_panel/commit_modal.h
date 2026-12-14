@@ -5,7 +5,6 @@
 #ifndef GEL_UI_UPPER_PANEL_COMMIT_MODAL_H
 #define GEL_UI_UPPER_PANEL_COMMIT_MODAL_H
 
-#include <cstddef>
 #include <string>
 
 class GitCmdRunner;
@@ -29,8 +28,9 @@ class CommitModal {
 
   bool pending_ = false;
   bool focus_input_ = false;
-  char message_[4096] = {};
-  char saved_message_[4096] = {};
+  std::string message_;
+  // The message typed before Amend was ticked, put back when it's unticked.
+  std::string saved_message_;
   bool amend_ = false;
   std::string amend_message_;
 };

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <string_view>
 
 #include "gel/ui/colored_line.h"
 #include "gel/ui/style.h"
@@ -188,7 +189,67 @@ void DrawRoundedFill(ImDrawList* dl,
     dl->AddConvexPolyFilled(clipped.Data, clipped.Size, color);
 }
 
-void InputTextPrimaryPaste(char* buf, size_t buf_size) {
+namespace {
+
+// The text of an InputText, edited by the helpers below.
+class InputBuffer {
+ public:
+  virtual ~InputBuffer() = default;
+  virtual const char* data() const = 0;
+  virtual size_t size() const = 0;
+  // Replaces |len| bytes at |pos| with |text|. Fails, changing nothing, if the
+  // result doesn't fit.
+  virtual bool Replace(size_t pos, size_t len, std::string_view text) = 0;
+};
+
+// A zero-terminated buffer of |capacity| bytes.
+class FixedInputBuffer final : public InputBuffer {
+ public:
+  FixedInputBuffer(char* buf, size_t capacity)
+      : buf_(buf), capacity_(capacity) {}
+
+  const char* data() const final { return buf_; }
+  size_t size() const final { return strlen(buf_); }
+  bool Replace(size_t pos, size_t len, std::string_view text) final {
+    size_t old_size = size();
+    if (old_size - len + text.size() >= capacity_)
+      return false;
+    memmove(buf_ + pos + text.size(), buf_ + pos + len,
+            old_size - pos - len + 1);
+    memcpy(buf_ + pos, text.data(), text.size());
+    return true;
+  }
+
+ private:
+  char* buf_;
+  size_t capacity_;
+};
+
+class StringInputBuffer final : public InputBuffer {
+ public:
+  explicit StringInputBuffer(std::string& str) : str_(str) {}
+
+  const char* data() const final { return str_.c_str(); }
+  size_t size() const final { return str_.size(); }
+  bool Replace(size_t pos, size_t len, std::string_view text) final {
+    str_.replace(pos, len, text);
+    return true;
+  }
+
+ private:
+  std::string& str_;
+};
+
+int StringResizeCallback(ImGuiInputTextCallbackData* data) {
+  if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+    auto* str = static_cast<std::string*>(data->UserData);
+    str->resize(data->BufTextLen);
+    data->Buf = str->data();
+  }
+  return 0;
+}
+
+void InputTextPrimaryPaste(InputBuffer& buf) {
   if (!ImGui::IsItemHovered() ||
       !ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
     return;
@@ -199,25 +260,20 @@ void InputTextPrimaryPaste(char* buf, size_t buf_size) {
   const char* ps_text = platform->GetPrimarySelection();
   if (!ps_text || !ps_text[0])
     return;
-  size_t ps_len = strlen(ps_text);
-  size_t buf_len = strlen(buf);
+  size_t buf_len = buf.size();
   auto* state = ImGui::GetInputTextState(ImGui::GetItemID());
-  if (state && buf_len + ps_len < buf_size) {
-    int cursor = state->GetCursorPos();
-    if (cursor > static_cast<int>(buf_len))
-      cursor = static_cast<int>(buf_len);
-    memmove(buf + cursor + ps_len, buf + cursor, buf_len - cursor + 1);
-    memcpy(buf + cursor, ps_text, ps_len);
-    state->ReloadUserBufAndMoveToEnd();
-  } else if (!state && ps_len < buf_size) {
+  if (state) {
+    size_t cursor = std::min(
+        static_cast<size_t>(std::max(state->GetCursorPos(), 0)), buf_len);
+    if (buf.Replace(cursor, 0, ps_text))
+      state->ReloadUserBufAndMoveToEnd();
+  } else {
     // Not active: overwrite buffer.
-    size_t copy_len = std::min(ps_len, buf_size - 1);
-    memcpy(buf, ps_text, copy_len);
-    buf[copy_len] = '\0';
+    buf.Replace(0, buf_len, ps_text);
   }
 }
 
-void InputTextContextMenu(char* buf, size_t buf_size, bool secret) {
+void InputTextContextMenu(InputBuffer& buf, bool secret) {
   ImGuiID id = ImGui::GetItemID();
 
   // Capture cursor and selection state on right-click before the popup steals
@@ -272,7 +328,7 @@ void InputTextContextMenu(char* buf, size_t buf_size, bool secret) {
     }
   }
 
-  InputTextPrimaryPaste(buf, buf_size);
+  InputTextPrimaryPaste(buf);
 
   if (ImGui::BeginPopupContextItem()) {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
@@ -281,8 +337,16 @@ void InputTextContextMenu(char* buf, size_t buf_size, bool secret) {
       ImGui::CloseCurrentPopup();
     }
 
-    bool has_text = buf[0] != '\0';
+    size_t buf_len = buf.size();
+    bool has_text = buf_len > 0;
     bool has_sel = saved_id == id && saved_sel_start >= 0;
+    // The selection, clamped to the text.
+    size_t sel_start = 0;
+    size_t sel_end = 0;
+    if (has_sel) {
+      sel_end = std::min(static_cast<size_t>(saved_sel_end), buf_len);
+      sel_start = std::min(static_cast<size_t>(saved_sel_start), sel_end);
+    }
 
     if (ImGui::MenuItem("Select all", nullptr, false, has_text)) {
       deferred_target = id;
@@ -291,24 +355,22 @@ void InputTextContextMenu(char* buf, size_t buf_size, bool secret) {
     }
     if (ImGui::MenuItem("Copy", nullptr, false, has_text && !secret)) {
       if (has_sel) {
-        int end = std::min(saved_sel_end, static_cast<int>(strlen(buf)));
-        std::string s(buf + saved_sel_start, buf + end);
+        std::string s(buf.data() + sel_start, buf.data() + sel_end);
         ImGui::SetClipboardText(s.c_str());
       } else {
-        ImGui::SetClipboardText(buf);
+        ImGui::SetClipboardText(buf.data());
       }
     }
     if (ImGui::MenuItem("Cut", nullptr, false, has_text && !secret)) {
       int cut_cursor = 0;
       if (has_sel) {
-        int end = std::min(saved_sel_end, static_cast<int>(strlen(buf)));
-        std::string s(buf + saved_sel_start, buf + end);
+        std::string s(buf.data() + sel_start, buf.data() + sel_end);
         ImGui::SetClipboardText(s.c_str());
-        memmove(buf + saved_sel_start, buf + end, strlen(buf + end) + 1);
-        cut_cursor = saved_sel_start;
+        buf.Replace(sel_start, sel_end - sel_start, {});
+        cut_cursor = static_cast<int>(sel_start);
       } else {
-        ImGui::SetClipboardText(buf);
-        buf[0] = '\0';
+        ImGui::SetClipboardText(buf.data());
+        buf.Replace(0, buf_len, {});
       }
       deferred_target = id;
       deferred_action = DeferredAction::kCursorAt;
@@ -318,26 +380,18 @@ void InputTextContextMenu(char* buf, size_t buf_size, bool secret) {
     const char* clip = ImGui::GetClipboardText();
     bool has_clip = clip && clip[0];
     if (ImGui::MenuItem("Paste", nullptr, false, has_clip) && clip) {
-      size_t clip_len = strlen(clip);
-      size_t buf_len = strlen(buf);
+      std::string_view text = clip;
       int paste_end = 0;
       if (has_sel) {
-        int end = std::min(saved_sel_end, static_cast<int>(buf_len));
-        size_t tail_len = strlen(buf + end);
-        if (saved_sel_start + clip_len + tail_len < buf_size) {
-          memmove(buf + saved_sel_start + clip_len, buf + end, tail_len + 1);
-          memcpy(buf + saved_sel_start, clip, clip_len);
-          paste_end = saved_sel_start + static_cast<int>(clip_len);
-        }
+        if (buf.Replace(sel_start, sel_end - sel_start, text))
+          paste_end = static_cast<int>(sel_start + text.size());
       } else {
-        int cursor = saved_id == id && saved_cursor >= 0
-                         ? std::min(saved_cursor, static_cast<int>(buf_len))
-                         : static_cast<int>(buf_len);
-        if (buf_len + clip_len < buf_size) {
-          memmove(buf + cursor + clip_len, buf + cursor, buf_len - cursor + 1);
-          memcpy(buf + cursor, clip, clip_len);
-          paste_end = cursor + static_cast<int>(clip_len);
-        }
+        size_t cursor =
+            saved_id == id && saved_cursor >= 0
+                ? std::min(static_cast<size_t>(saved_cursor), buf_len)
+                : buf_len;
+        if (buf.Replace(cursor, 0, text))
+          paste_end = static_cast<int>(cursor + text.size());
       }
       deferred_target = id;
       deferred_action = DeferredAction::kCursorAt;
@@ -346,6 +400,31 @@ void InputTextContextMenu(char* buf, size_t buf_size, bool secret) {
     }
     ImGui::EndPopup();
   }
+}
+
+}  // namespace
+
+bool InputTextMultiline(const char* label,
+                        std::string& str,
+                        const ImVec2& size) {
+  return ImGui::InputTextMultiline(label, str.data(), str.capacity() + 1, size,
+                                   ImGuiInputTextFlags_CallbackResize,
+                                   StringResizeCallback, &str);
+}
+
+void InputTextPrimaryPaste(char* buf, size_t buf_size) {
+  FixedInputBuffer buffer(buf, buf_size);
+  InputTextPrimaryPaste(buffer);
+}
+
+void InputTextContextMenu(char* buf, size_t buf_size, bool secret) {
+  FixedInputBuffer buffer(buf, buf_size);
+  InputTextContextMenu(buffer, secret);
+}
+
+void InputTextContextMenu(std::string& str) {
+  StringInputBuffer buffer(str);
+  InputTextContextMenu(buffer, false);
 }
 
 void GetRowExtent(float& min_x, float& max_x) {

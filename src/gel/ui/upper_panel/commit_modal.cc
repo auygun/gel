@@ -39,7 +39,7 @@ void CommitModal::Open(bool amend) {
   amend_ = amend;
   pending_ = true;
   amend_message_.clear();
-  message_[0] = '\0';
+  message_.clear();
 
   base::ThreadPool::Get().PostTaskAndReplyWithResult<std::string>(
       HERE,
@@ -48,7 +48,7 @@ void CommitModal::Open(bool amend) {
       },
       [this](std::string msg) {
         if (!msg.empty())
-          snprintf(message_, sizeof(message_), "%s", msg.c_str());
+          message_ = std::move(msg);
       });
 }
 
@@ -75,13 +75,12 @@ void CommitModal::Render() {
     float char_width = ImGui::CalcTextSize("0").x;
     float input_width = char_width * 80 + ImGui::GetStyle().FramePadding.x * 2;
     ImGui::SetNextItemWidth(input_width);
-    ImGui::InputTextMultiline("##commit_msg", message_, sizeof(message_),
-                              ImVec2(input_width, 150));
-    InputTextContextMenu(message_, sizeof(message_));
+    InputTextMultiline("##commit_msg", message_, ImVec2(input_width, 150));
+    InputTextContextMenu(message_);
     bool prev_amend = amend_;
     ImGui::Checkbox("Amend", &amend_);
     if (amend_ && !prev_amend) {
-      snprintf(saved_message_, sizeof(saved_message_), "%s", message_);
+      saved_message_ = message_;
       if (amend_message_.empty()) {
         base::ThreadPool::Get().PostTaskAndReplyWithResult<std::string>(
             HERE,
@@ -95,17 +94,16 @@ void CommitModal::Render() {
             },
             [this](std::string msg) {
               amend_message_ = std::move(msg);
-              snprintf(message_, sizeof(message_), "%s",
-                       amend_message_.c_str());
+              message_ = amend_message_;
             });
       } else {
-        snprintf(message_, sizeof(message_), "%s", amend_message_.c_str());
+        message_ = amend_message_;
       }
     } else if (!amend_ && prev_amend) {
-      snprintf(message_, sizeof(message_), "%s", saved_message_);
-      saved_message_[0] = '\0';
+      message_ = std::move(saved_message_);
+      saved_message_.clear();
     }
-    bool has_message = message_[0] != '\0';
+    bool has_message = !message_.empty();
     if (ImGui::Button("Commit", ImVec2(120, 0))) {
       if (has_message) {
         std::vector<std::string> args = {"commit"};
