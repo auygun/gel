@@ -666,8 +666,11 @@ void CommitHistory::RenderStagedRow(const Table::RowContext& row) {
     if (selected_row_ != row.row)
       SelectCommit(row.row);
     bool busy = runner_.IsCommandBusy();
+    // Limited to paths, so that it keeps the state of a merge, cherry-pick or
+    // revert, which a plain "git reset HEAD" ends, and works before the first
+    // commit, when HEAD doesn't resolve.
     if (ImGui::MenuItem("Unstage All Files from Commit", nullptr, false, !busy))
-      runner_.Run({"reset", "HEAD"}, RefreshScope::kLocal);
+      runner_.Run({"reset", "--", "."}, RefreshScope::kLocal);
     if (ImGui::MenuItem("Commit", nullptr, false, !busy))
       commit_modal_.Open(false);
     ImGui::EndPopup();
