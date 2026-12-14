@@ -527,18 +527,22 @@ void GitDiff::OnFinished(Exec::Status status, int result) {
     std::vector<std::string> untracked;
     Exec ls;
     std::vector<std::string> ls_args = {"git"};
-    if (!toplevel_.empty())
+    // The path filter is relative to the current directory, as for the diff
+    // above, so it's run from there, as given: pathspec magic such as
+    // ":(exclude)dir" would break if made relative to the top level.
+    // --full-name lists the paths relative to the top level all the same.
+    // Without one, it's run from the top level, to list the whole repository.
+    if (path_filter_worker_.empty() && !toplevel_.empty())
       ls_args.insert(ls_args.end(), {"-C", toplevel_.string()});
-    ls_args.insert(ls_args.end(),
-                   // -z lists the paths as they are, rather than quoted
-                   // if they have special characters.
-                   {"ls-files", "--others", "--exclude-standard", "-z"});
+    ls_args.insert(
+        ls_args.end(),
+        // -z lists the paths as they are, rather than quoted
+        // if they have special characters.
+        {"ls-files", "--others", "--exclude-standard", "--full-name", "-z"});
     if (!path_filter_worker_.empty()) {
       ls_args.emplace_back("--");
-      // Path filter entries are cwd-relative but -C <toplevel> makes git
-      // interpret them relative to the repo root. Convert them.
-      auto pathspecs = TopLevelPathspecs(toplevel_, path_filter_worker_);
-      ls_args.insert(ls_args.end(), pathspecs.begin(), pathspecs.end());
+      ls_args.insert(ls_args.end(), path_filter_worker_.begin(),
+                     path_filter_worker_.end());
     }
     if (ls.Start(ls_args)) {
       while (ls.Poll()) {
