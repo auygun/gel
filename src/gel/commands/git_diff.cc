@@ -8,8 +8,57 @@
 #include <fstream>
 #include <string_view>
 
+#include "gel/commands/git_ls_tree.h"
 #include "gel/git_repo.h"
 #include "third_party/kaliber/base/log.h"
+
+namespace {
+
+// "git diff", unlike the plumbing "git diff-tree", applies the user's diff
+// config, some of which changes the output the parser relies on: colors
+// (color.ui=always), the path prefixes (diff.noprefix, diff.mnemonicPrefix),
+// paths relative to the current directory (diff.relative) or an external diff
+// program (diff.external).
+const char* const kPorcelainDiffArgs[] = {"--no-color", "--no-ext-diff",
+                                          "--no-relative", "--src-prefix=a/",
+                                          "--dst-prefix=b/"};
+
+// Returns the new path in "diff --git a/X b/Y", without the "diff --git ".
+// Either path is quoted if it has special characters (see UnquoteGitPath()).
+// Both can contain " b/", so unless the new one is quoted it is found by the
+// paths being equal, which they are but for renames and copies. Those are
+// followed by "rename to" or "copy to" lines that give the new path anyway.
+std::string ParseDiffGitPath(std::string_view paths) {
+  if (paths.ends_with('"')) {
+    // Find the opening quote: the last '"' not escaped by a backslash.
+    for (size_t i = paths.size() - 1; i-- > 0;) {
+      if (paths[i] != '"')
+        continue;
+      size_t backslashes = 0;
+      while (i > backslashes && paths[i - 1 - backslashes] == '\\')
+        ++backslashes;
+      if (backslashes % 2 == 0) {
+        std::string path = UnquoteGitPath(paths.substr(i));
+        return path.starts_with("b/") ? path.substr(2) : std::string();
+      }
+    }
+    return {};
+  }
+  // "a/X b/X": X is (size - 5) / 2 characters long.
+  if (paths.size() >= 5 && paths.size() % 2 == 1) {
+    size_t len = (paths.size() - 5) / 2;
+    std::string_view old_path = paths.substr(0, len + 2);
+    std::string_view new_path = paths.substr(len + 3);
+    if (old_path.starts_with("a/") && new_path.starts_with("b/") &&
+        paths[len + 2] == ' ' && old_path.substr(2) == new_path.substr(2))
+      return std::string(new_path.substr(2));
+  }
+  size_t b_pos = paths.find(" b/");
+  return b_pos != std::string_view::npos ? std::string(paths.substr(b_pos + 3))
+                                         : std::string();
+}
+
+}  // namespace
 
 using namespace base;
 
@@ -85,6 +134,8 @@ bool GitDiff::RunUnstaged() {
   }
   std::string context_flag = "-U" + std::to_string(lines_of_context_);
   std::vector<std::string> args = {"diff", "-p", "--submodule", context_flag};
+  args.insert(args.end(), std::begin(kPorcelainDiffArgs),
+              std::end(kPorcelainDiffArgs));
   if (!path_filter_.empty()) {
     args.emplace_back("--");
     args.insert(args.end(), path_filter_.begin(), path_filter_.end());
@@ -106,6 +157,8 @@ bool GitDiff::RunStaged() {
   std::string context_flag = "-U" + std::to_string(lines_of_context_);
   std::vector<std::string> args = {"diff", "--cached", "-p", "--submodule",
                                    context_flag};
+  args.insert(args.end(), std::begin(kPorcelainDiffArgs),
+              std::end(kPorcelainDiffArgs));
   if (!path_filter_.empty()) {
     args.emplace_back("--");
     args.insert(args.end(), path_filter_.begin(), path_filter_.end());
@@ -238,7 +291,9 @@ void GitDiff::OnOutput(std::string line) {
     has_pending_entry_ = true;
     pending_entry_.old_path.clear();
     pending_entry_.status = FileStatus::kModified;
-    pending_entry_.path = line.substr(17);
+    // "* Unmerged path " is 16 characters. Git doesn't quote the path here,
+    // even if it has special characters.
+    pending_entry_.path = line.substr(16);
     pending_entry_.start_line = line_count_;
   } else if (line.starts_with("diff --git ") ||
              line.starts_with("diff --cc ")) {
@@ -258,15 +313,12 @@ void GitDiff::OnOutput(std::string line) {
     pending_entry_.status = FileStatus::kModified;
     pending_entry_.start_line = line_count_;
     if (line.starts_with("diff --git ")) {
-      // Extract path from "diff --git a/X b/Y".
-      size_t b_pos = line.find(" b/", 13);
-      if (b_pos != std::string::npos)
-        pending_entry_.path = line.substr(b_pos + 3);
+      pending_entry_.path = ParseDiffGitPath(std::string_view(line).substr(11));
       // Replace the noisy raw header with a clean path-only line.
       // The \x01 prefix marks it as a file header for the renderer.
       line = std::string("\x01") + pending_entry_.path;
     } else {
-      pending_entry_.path = line.substr(10);
+      pending_entry_.path = UnquoteGitPath(std::string_view(line).substr(10));
       line = std::string("\x01") + pending_entry_.path;
     }
 
@@ -288,21 +340,25 @@ void GitDiff::OnOutput(std::string line) {
     } else if (line.starts_with("deleted file mode")) {
       pending_entry_.status = FileStatus::kDeleted;
     } else if (line.starts_with("rename from ")) {
-      pending_entry_.old_path = line.substr(12);
+      pending_entry_.old_path =
+          UnquoteGitPath(std::string_view(line).substr(12));
       pending_entry_.status = FileStatus::kRenamed;
     } else if (line.starts_with("rename to ")) {
-      pending_entry_.path = line.substr(10);
+      pending_entry_.path = UnquoteGitPath(std::string_view(line).substr(10));
     } else if (line.starts_with("copy from ")) {
-      pending_entry_.old_path = line.substr(10);
+      pending_entry_.old_path =
+          UnquoteGitPath(std::string_view(line).substr(10));
       pending_entry_.status = FileStatus::kCopied;
     } else if (line.starts_with("copy to ")) {
-      pending_entry_.path = line.substr(8);
+      pending_entry_.path = UnquoteGitPath(std::string_view(line).substr(8));
       pending_entry_.status = FileStatus::kCopied;
     }
   }
 
-  // Skip the "--- a/..." and "+++ b/..." lines that follow file headers.
+  // Skip the "--- a/..." and "+++ b/..." lines that follow file headers. The
+  // paths are quoted if they have special characters.
   if (line.starts_with("--- a/") || line.starts_with("+++ b/") ||
+      line.starts_with("--- \"a/") || line.starts_with("+++ \"b/") ||
       line.starts_with("--- /dev/null") || line.starts_with("+++ /dev/null"))
     return;
 
@@ -474,7 +530,9 @@ void GitDiff::OnFinished(Exec::Status status, int result) {
     if (!toplevel_.empty())
       ls_args.insert(ls_args.end(), {"-C", toplevel_.string()});
     ls_args.insert(ls_args.end(),
-                   {"ls-files", "--others", "--exclude-standard"});
+                   // -z lists the paths as they are, rather than quoted
+                   // if they have special characters.
+                   {"ls-files", "--others", "--exclude-standard", "-z"});
     if (!path_filter_worker_.empty()) {
       ls_args.emplace_back("--");
       // Path filter entries are cwd-relative but -C <toplevel> makes git
@@ -488,12 +546,12 @@ void GitDiff::OnFinished(Exec::Status status, int result) {
       auto& out = ls.GetOut();
       size_t start = 0;
       for (;;) {
-        auto nl = out.find('\n', start);
-        if (nl == std::string::npos)
+        auto end = out.find('\0', start);
+        if (end == std::string::npos)
           break;
-        if (nl > start)
-          untracked.push_back(out.substr(start, nl - start));
-        start = nl + 1;
+        if (end > start)
+          untracked.push_back(out.substr(start, end - start));
+        start = end + 1;
       }
     }
     if (!untracked.empty())

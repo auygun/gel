@@ -22,8 +22,8 @@ std::string CommandLabel(const std::vector<std::string>& args) {
   std::string label;
   for (size_t i = 0; i < args.size(); ++i) {
     const std::string& arg = args[i];
-    if (arg == "-C" && i + 1 < args.size()) {
-      ++i;  // Skip the directory too.
+    if ((arg == "-C" || arg == "-c") && i + 1 < args.size()) {
+      ++i;  // Skip the directory or the config setting too.
       continue;
     }
     if (arg.starts_with("--pretty") || arg.starts_with("--format") ||
@@ -71,8 +71,10 @@ bool Git::RunWithArgs(std::vector<std::string> args,
                       std::string stdin_data,
                       int run_id,
                       bool keep_stdin_open) {
-  // Start a new git process and hand it to the worker thread.
-  args.insert(args.begin(), "git");
+  // Start a new git process and hand it to the worker thread. Paths in the
+  // output are parsed: core.quotePath=false keeps git from quoting the ones
+  // with non-ASCII characters, which are common, as "caf\303\251.txt".
+  args.insert(args.begin(), {"git", "-c", "core.quotePath=false"});
   bool has_stdin = keep_stdin_open || !stdin_data.empty();
   Exec proc;
   if (!proc.Start(args, has_stdin, {}, env_, terminal_stderr_))
