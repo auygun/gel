@@ -208,15 +208,17 @@ void RepoMenu::Render(bool& any_toolbar_hovered, bool tooltip_suppressed) {
     if (!upstream.empty()) {
       if (ImGui::MenuItem("Push"))
         runner_.Run({"push"}, RefreshScope::kRefs);
-      std::string push_tooltip = "git push\nPushes to " + upstream;
-      tooltip(push_tooltip.c_str());
+      // Not naming where: that's for the push config to say (see below).
+      tooltip("git push");
       if (ImGui::MenuItem("Force with lease...")) {
+        // Not naming what is overwritten: like any "git push", it pushes
+        // what the push config selects, which may be another branch than the
+        // upstream, or several branches.
         delegate_.OnConfirmationRequested(
             "Force Push?",
-            "Overwrite " + upstream + " with " + head_label_ +
-                "?\n\nCommits on " + upstream +
-                " that are not in it will be lost. The push is refused if " +
-                upstream + " has changed since it was last fetched.",
+            "Run git push --force-with-lease?\n\nCommits on the remote that "
+            "are not in your branches will be lost. The push is refused if "
+            "the remote has changed since it was last fetched.",
             [this]() {
               runner_.Run({"push", "--force-with-lease"}, RefreshScope::kRefs);
             });
