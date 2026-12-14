@@ -19,29 +19,27 @@
 
 namespace {
 
+// The paths are file names, not patterns: without "literal", a file named
+// "draft-*" would also revert or delete "draft-1".
+void AppendLiteralPaths(std::vector<std::string>& args,
+                        const std::vector<std::string>& paths) {
+  args.emplace_back("--");
+  for (auto& p : paths)
+    args.push_back(":(literal)" + p);
+}
+
 std::vector<std::string> BuildGitArgs(const char* cmd,
                                       const std::vector<std::string>& paths) {
-  std::vector<std::string> args = {cmd, "--"};
-  for (auto& p : paths)
-    args.push_back(p);
+  std::vector<std::string> args = {cmd};
+  AppendLiteralPaths(args, paths);
   return args;
 }
 
 std::vector<std::string> BuildGitArgs(const char* cmd,
                                       const char* flag,
                                       const std::vector<std::string>& paths) {
-  std::vector<std::string> args = {cmd, flag, "--"};
-  for (auto& p : paths)
-    args.push_back(p);
-  return args;
-}
-
-std::vector<std::string> BuildRestoreArgs(
-    const char* flag,
-    const std::vector<std::string>& paths) {
-  std::vector<std::string> args = {"restore", flag, "--"};
-  for (auto& p : paths)
-    args.push_back(p);
+  std::vector<std::string> args = {cmd, flag};
+  AppendLiteralPaths(args, paths);
   return args;
 }
 
@@ -400,7 +398,7 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
     bool busy = runner_.IsCommandBusy();
     ImGui::Separator();
     if (ImGui::MenuItem("Unstage from Commit", "Ctrl+U", false, !busy))
-      runner_.Run(BuildRestoreArgs("--staged", selected_paths),
+      runner_.Run(BuildGitArgs("restore", "--staged", selected_paths),
                   RefreshScope::kLocal);
   }
 }
@@ -609,7 +607,8 @@ void FileList::Update(float width) {
         ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_U, false)) {
       auto paths = GetSelectedPaths(true);
       if (!paths.empty())
-        runner_.Run(BuildRestoreArgs("--staged", paths), RefreshScope::kLocal);
+        runner_.Run(BuildGitArgs("restore", "--staged", paths),
+                    RefreshScope::kLocal);
     }
   }
   ImGui::EndChild();
