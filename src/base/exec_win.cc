@@ -127,22 +127,24 @@ bool Exec::Start(const std::vector<std::string>& args,
                  bool terminal_stderr) {
   DCHECK(status_ == Status::UNINITIALIZED);
 
-  if (with_stdin && !in_pipe_.Create()) {
-    DLOG(0) << "in_pipe failed";
+  // Nothing is left open on failure: Poll() would wait forever for the end
+  // of pipes no process is going to close.
+  auto fail = [this](const char* what) {
+    DLOG(0) << what << " failed: " << GetLastError();
+    in_pipe_.CloseAll();
+    out_pipe_.CloseAll();
+    err_pipe_.CloseAll();
+    pid_ = 0;
     status_ = Status::SYSTEM_ERROR;
     return false;
-  }
-  if (!out_pipe_.Create()) {
-    DLOG(0) << "out_pipe failed";
-    status_ = Status::SYSTEM_ERROR;
-    return false;
-  }
+  };
+  if (with_stdin && !in_pipe_.Create())
+    return fail("in_pipe");
+  if (!out_pipe_.Create())
+    return fail("out_pipe");
   // Falls back to a plain pipe, which only loses the unbuffered stderr.
-  if (!(terminal_stderr && err_pipe_.CreatePtyNamed()) && !err_pipe_.Create()) {
-    DLOG(0) << "err_pipe failed";
-    status_ = Status::SYSTEM_ERROR;
-    return false;
-  }
+  if (!(terminal_stderr && err_pipe_.CreatePtyNamed()) && !err_pipe_.Create())
+    return fail("err_pipe");
 
   // Prevent the parent-side handles from being inherited by the child process.
   if (with_stdin)
@@ -197,9 +199,7 @@ bool Exec::Start(const std::vector<std::string>& args,
                       env.empty() ? nullptr : env_block.data(),
                       working_dir.empty() ? nullptr : working_dir.c_str(), &si,
                       &pi)) {
-    DLOG(0) << "CreateProcess failed: " << GetLastError();
-    status_ = Status::SYSTEM_ERROR;
-    return false;
+    return fail("CreateProcess");
   }
 
   process_handle_ = pi.hProcess;
@@ -305,6 +305,10 @@ bool Exec::Poll() {
 bool Exec::Kill(bool /*terminate*/) {
   DCHECK(status_ != Status::UNINITIALIZED);
 
+  // Not without a process, e.g. after Start() failed: INVALID_HANDLE_VALUE
+  // is also the pseudo handle of the current process, i.e. Gel.
+  if (process_handle_ == INVALID_HANDLE_VALUE)
+    return false;
   if (!TerminateProcess(process_handle_, 1)) {
     DLOG(0) << "TerminateProcess failed: " << GetLastError();
     status_ = Status::SYSTEM_ERROR;

@@ -78,29 +78,29 @@ bool Exec::Start(const std::vector<std::string>& args,
   static std::mutex create_and_fork_lock;
   std::scoped_lock lock(create_and_fork_lock);
 
-  if (with_stdin && !in_pipe_.Create()) {
-    DLOG(0) << "in_pipe failed";
+  // Nothing is left open on failure: Poll() would wait forever for the end
+  // of pipes no process is going to close. Also when fork() fails, e.g. at
+  // the user's process limit.
+  auto fail = [this](const char* what) {
+    DLOG(0) << what << " failed: " << std::strerror(errno);
+    in_pipe_.CloseAll();
+    out_pipe_.CloseAll();
+    err_pipe_.CloseAll();
+    pid_ = 0;
     status_ = Status::SYSTEM_ERROR;
     return false;
-  }
-  if (!out_pipe_.Create()) {
-    DLOG(0) << "out_pipe failed";
-    status_ = Status::SYSTEM_ERROR;
-    return false;
-  }
+  };
+  if (with_stdin && !in_pipe_.Create())
+    return fail("in_pipe");
+  if (!out_pipe_.Create())
+    return fail("out_pipe");
   // Falls back to a plain pipe, which only loses git's progress.
-  if (!(terminal_stderr && err_pipe_.CreatePty()) && !err_pipe_.Create()) {
-    DLOG(0) << "err_pipe failed";
-    status_ = Status::SYSTEM_ERROR;
-    return false;
-  }
+  if (!(terminal_stderr && err_pipe_.CreatePty()) && !err_pipe_.Create())
+    return fail("err_pipe");
 
   pid_ = fork();
-  if (pid_ < 0) {
-    DLOG(0) << "fork() failed";
-    status_ = Status::SYSTEM_ERROR;
-    return false;
-  }
+  if (pid_ < 0)
+    return fail("fork()");
   if (pid_ == 0) {
     // Child
     if (with_stdin) {
@@ -221,6 +221,10 @@ bool Exec::Poll() {
 bool Exec::Kill(bool terminate) {
   DCHECK(status_ != Status::UNINITIALIZED);
 
+  // Not without a process, e.g. after Start() failed: kill() takes 0 for the
+  // process group and -1 for every process the user may signal.
+  if (pid_ <= 0)
+    return false;
   if (kill(pid_, terminate ? SIGKILL : SIGINT)) {
     DLOG(0) << "kill failed";
     status_ = Status::SYSTEM_ERROR;
