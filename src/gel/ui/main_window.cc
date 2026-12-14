@@ -60,8 +60,8 @@ MainWindow::MainWindow(GraphicsDelegate& graphics_delegate,
                        !browsing_specific_ref_) {
               // The history of HEAD and the working tree are unchanged;
               // only the labels need reloading. When browsing specific refs
-              // (e.g. "gel --all" or "gel <branch>") the moved ref may
-              // change which commits are listed, so refresh fully instead.
+              // (e.g. "gel <branch>" or "gel a..b") the moved ref may change
+              // which commits are listed, so refresh fully instead.
               ref_decorations_.Run();
               // Rebuilds the toolbar's local branch list.
               toolbar_.UpdateHeadStatus();
