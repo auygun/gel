@@ -9,14 +9,14 @@
 CommandLine::CommandLine(int argc,
                          char** argv,
                          const std::vector<char>& value_flags,
-                         const std::vector<char>& attached_value_flags)
-    : attached_value_flags_(attached_value_flags) {
+                         const std::vector<char>& attached_value_flags,
+                         const std::vector<std::string>& long_value_options) {
   if (argc > 0)
     program_ = argv[0];
 
-  std::vector<char> value_flags_sorted(value_flags.begin(), value_flags.end());
-  std::sort(value_flags_sorted.begin(), value_flags_sorted.end());
-  std::sort(attached_value_flags_.begin(), attached_value_flags_.end());
+  auto contains = [](const auto& list, const auto& value) {
+    return std::find(list.begin(), list.end(), value) != list.end();
+  };
 
   bool stop_parsing = false;
 
@@ -34,109 +34,106 @@ CommandLine::CommandLine(int argc,
     }
 
     if (arg.starts_with("--")) {
-      std::string name = arg.substr(2);
-      std::string value;
-      auto eq = name.find('=');
+      Item item{Item::Kind::kLongSwitch, 0, arg.substr(2), {}, {arg}};
+      auto eq = item.long_name.find('=');
       if (eq != std::string::npos) {
-        value = name.substr(eq + 1);
-        name = name.substr(0, eq);
+        item.value = item.long_name.substr(eq + 1);
+        item.long_name.resize(eq);
+      } else if (contains(long_value_options, item.long_name) && i + 1 < argc) {
+        // Takes the next argument whatever it is, as git does.
+        item.value = argv[++i];
+        item.tokens.push_back(item.value);
       }
-      long_switches_[name] = value;
+      items_.push_back(std::move(item));
     } else if (arg.starts_with('-') && arg.size() > 1) {
+      if (std::all_of(arg.begin() + 1, arg.end(),
+                      [](char c) { return c >= '0' && c <= '9'; })) {
+        // A number, e.g. git log's -10.
+        items_.push_back({Item::Kind::kOther, 0, {}, {}, {arg}});
+        continue;
+      }
       char flag = arg[1];
-      bool takes_value = std::binary_search(value_flags_sorted.begin(),
-                                            value_flags_sorted.end(), flag);
-      bool takes_attached_value = std::binary_search(
-          attached_value_flags_.begin(), attached_value_flags_.end(), flag);
+      bool takes_value = contains(value_flags, flag);
+      bool takes_attached_value = contains(attached_value_flags, flag);
       if (arg.size() == 2) {
-        if (takes_value) {
-          // Flag accepts a value: consume next arg if it doesn't look like a
-          // switch.
-          std::string value;
-          if (i + 1 < argc && argv[i + 1][0] != '-') {
-            value = argv[++i];
-          }
-          short_switches_[flag] = value;
-        } else {
-          // Boolean flag.
-          short_switches_[flag] = {};
+        Item item{Item::Kind::kShortSwitch, flag, {}, {}, {arg}};
+        // Flag accepts a value: consume next arg if it doesn't look like a
+        // switch.
+        if (takes_value && i + 1 < argc && argv[i + 1][0] != '-') {
+          item.value = argv[++i];
+          item.tokens.push_back(item.value);
         }
+        items_.push_back(std::move(item));
       } else if (takes_value || takes_attached_value) {
         // Flag with attached value (e.g. -n1, -U5).
-        short_switches_[flag] = arg.substr(2);
+        items_.push_back(
+            {Item::Kind::kShortSwitch, flag, {}, arg.substr(2), {arg}});
       } else {
         // Combined boolean flags (e.g. -abc).
-        for (size_t j = 1; j < arg.size(); j++)
-          short_switches_[arg[j]] = {};
+        for (size_t j = 1; j < arg.size(); j++) {
+          items_.push_back({Item::Kind::kShortSwitch,
+                            arg[j],
+                            {},
+                            {},
+                            {std::string("-") + arg[j]}});
+        }
       }
     } else {
+      items_.push_back({Item::Kind::kArg, 0, {}, {}, {arg}});
       args_.push_back(arg);
     }
   }
 }
 
+const CommandLine::Item* CommandLine::FindLast(char short_name) const {
+  for (auto it = items_.rbegin(); it != items_.rend(); ++it) {
+    if (it->kind == Item::Kind::kShortSwitch && it->short_name == short_name)
+      return &*it;
+  }
+  return nullptr;
+}
+
+const CommandLine::Item* CommandLine::FindLast(
+    const std::string& long_name) const {
+  for (auto it = items_.rbegin(); it != items_.rend(); ++it) {
+    if (it->kind == Item::Kind::kLongSwitch && it->long_name == long_name)
+      return &*it;
+  }
+  return nullptr;
+}
+
 bool CommandLine::HasSwitch(char short_name) const {
-  return short_switches_.count(short_name) > 0;
+  return FindLast(short_name) != nullptr;
 }
 
 bool CommandLine::HasSwitch(const std::string& long_name) const {
-  return long_switches_.count(long_name) > 0;
+  return FindLast(long_name) != nullptr;
 }
 
 std::string CommandLine::GetSwitchValue(char short_name) const {
-  auto it = short_switches_.find(short_name);
-  return it != short_switches_.end() ? it->second : std::string();
+  const Item* item = FindLast(short_name);
+  return item ? item->value : std::string();
 }
 
 std::string CommandLine::GetSwitchValue(const std::string& long_name) const {
-  auto it = long_switches_.find(long_name);
-  return it != long_switches_.end() ? it->second : std::string();
+  const Item* item = FindLast(long_name);
+  return item ? item->value : std::string();
 }
 
 std::vector<std::string> CommandLine::BuildArgList(
     const std::vector<char>& skip_short,
     const std::vector<std::string>& skip_long) const {
   std::vector<std::string> result;
-
-  for (const auto& [flag, value] : short_switches_) {
-    bool excluded = false;
-    for (char c : skip_short) {
-      if (flag == c) {
-        excluded = true;
-        break;
-      }
-    }
-    if (excluded)
+  for (const auto& item : items_) {
+    if (item.kind == Item::Kind::kShortSwitch &&
+        std::find(skip_short.begin(), skip_short.end(), item.short_name) !=
+            skip_short.end())
       continue;
-    if (std::binary_search(attached_value_flags_.begin(),
-                           attached_value_flags_.end(), flag)) {
-      result.push_back(std::string("-") + flag + value);
+    if (item.kind == Item::Kind::kLongSwitch &&
+        std::find(skip_long.begin(), skip_long.end(), item.long_name) !=
+            skip_long.end())
       continue;
-    }
-    result.push_back(std::string("-") + flag);
-    if (!value.empty())
-      result.push_back(value);
+    result.insert(result.end(), item.tokens.begin(), item.tokens.end());
   }
-
-  for (const auto& [name, value] : long_switches_) {
-    bool excluded = false;
-    for (const auto& s : skip_long) {
-      if (name == s) {
-        excluded = true;
-        break;
-      }
-    }
-    if (excluded)
-      continue;
-    if (!value.empty())
-      result.push_back(
-          std::string("--").append(name).append("=").append(value));
-    else
-      result.push_back("--" + name);
-  }
-
-  for (const auto& arg : args_)
-    result.push_back(arg);
-
   return result;
 }

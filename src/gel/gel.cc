@@ -39,10 +39,15 @@ extern void KaliberMain(Platform* platform) {
   }
 
   // git log short options that take a value. The second list takes an
-  // optional value that has to be attached (e.g. -U5).
+  // optional value that has to be attached (e.g. -U5). The third lists long
+  // options that take a value as the next argument too (e.g. --grep x), so
+  // that it isn't taken for a revision.
   const CommandLine command_line(
       platform->GetMainArgC(), platform->GetMainArgV(),
-      {'n', 'S', 'G', 'O', 'I', 'L'}, {'M', 'C', 'B', 'U', 'X', 'l'});
+      {'n', 'S', 'G', 'O', 'I', 'L'}, {'M', 'C', 'B', 'U', 'X', 'l'},
+      {"grep", "author", "committer", "since", "after", "until", "before",
+       "max-count", "skip", "min-parents", "max-parents", "exclude", "glob",
+       "date"});
   TaskRunner::CreateThreadLocalTaskRunner();
   // The main loop sleeps while idle. A task posted to it from another thread,
   // such as a thread pool reply, wakes it to run the task.

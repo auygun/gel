@@ -181,7 +181,7 @@ class MainWindow final : public CommitHistory::Delegate,
   // the view is hidden, it reloads when shown again.
   void ReloadTreeSource();
   bool IsDiffViewActive() const;
-  void SetRevisionRange(const std::vector<std::string>& extra_args);
+  void SetRevisionRange(const std::vector<std::string>& revisions);
   void UpdateWindowTitle();
   void MergeWorkerData();
   void ApplyPendingStyle();

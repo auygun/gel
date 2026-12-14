@@ -243,7 +243,7 @@ void MainWindow::Initialize(const CommandLine& command_line) {
     git_status_.SetPathFilter(path_filter);
   }
 
-  SetRevisionRange(extra_args);
+  SetRevisionRange(command_line.GetArgs());
   UpdateWindowTitle();
 
   // When a branch/commit/tag is passed as a positional argument, we are
@@ -351,14 +351,12 @@ bool MainWindow::IsDiffForSelection() const {
          git_diff_.IsLastRunStaged() == commit_history_.IsStagedSelected();
 }
 
-void MainWindow::SetRevisionRange(const std::vector<std::string>& extra_args) {
+void MainWindow::SetRevisionRange(const std::vector<std::string>& revisions) {
   revision_range_.clear();
-  for (auto& arg : extra_args) {
-    if (!arg.starts_with('-')) {
-      if (!revision_range_.empty())
-        revision_range_ += ' ';
-      revision_range_ += arg;
-    }
+  for (auto& arg : revisions) {
+    if (!revision_range_.empty())
+      revision_range_ += ' ';
+    revision_range_ += arg;
   }
 }
 
