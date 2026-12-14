@@ -25,7 +25,6 @@ class GitLocalStatus final : public Git {
   void SetPathFilter(std::vector<std::string> args);
   void ClearPathFilter() { path_filter_.clear(); }
   bool HasPathFilter() const { return !path_filter_.empty(); }
-  const std::vector<std::string>& path_filter() const { return path_filter_; }
 
   // Start a local changes check.
   bool Run();
@@ -49,7 +48,13 @@ class GitLocalStatus final : public Git {
   bool has_untracked_ = false;
   bool has_staged_ = false;
 
-  // Worker-thread state, protected by result_lock_.
+  // Worker-thread state of the running check.
+  bool run_has_tracked_unstaged_ = false;
+  bool run_has_untracked_ = false;
+  bool run_has_staged_ = false;
+
+  // The result of the last completed check, handed over from the worker
+  // thread, protected by result_lock_.
   std::mutex result_lock_;
   bool has_result_ = false;
   bool result_has_tracked_unstaged_ = false;

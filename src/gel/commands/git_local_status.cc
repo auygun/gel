@@ -38,9 +38,9 @@ bool GitLocalStatus::Update() {
 }
 
 void GitLocalStatus::OnStarted() {
-  result_has_tracked_unstaged_ = false;
-  result_has_untracked_ = false;
-  result_has_staged_ = false;
+  run_has_tracked_unstaged_ = false;
+  run_has_untracked_ = false;
+  run_has_staged_ = false;
 }
 
 void GitLocalStatus::OnOutput(std::string line) {
@@ -54,18 +54,23 @@ void GitLocalStatus::OnOutput(std::string line) {
       x == 'U' || y == 'U' || (x == 'A' && y == 'A') || (x == 'D' && y == 'D');
 
   if (is_conflict) {
-    result_has_tracked_unstaged_ = true;
+    run_has_tracked_unstaged_ = true;
   } else if (y == '?') {
-    result_has_untracked_ = true;
+    run_has_untracked_ = true;
   } else {
     if (x != ' ')
-      result_has_staged_ = true;
+      run_has_staged_ = true;
     if (y != ' ')
-      result_has_tracked_unstaged_ = true;
+      run_has_tracked_unstaged_ = true;
   }
 }
 
 void GitLocalStatus::OnFinished(Exec::Status status, int exit_code) {
+  // Handed over complete, so that the main thread never sees the partial
+  // result of a check still running.
   std::scoped_lock lock(result_lock_);
+  result_has_tracked_unstaged_ = run_has_tracked_unstaged_;
+  result_has_untracked_ = run_has_untracked_;
+  result_has_staged_ = run_has_staged_;
   has_result_ = true;
 }
