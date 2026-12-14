@@ -18,7 +18,11 @@ void GitLocalStatus::SetPathFilter(std::vector<std::string> args) {
 }
 
 bool GitLocalStatus::Run() {
-  std::vector<std::string> args = {"status", "--porcelain", "-uall"};
+  // Only whether there are changes is needed, not which: an untracked
+  // directory is listed as one entry rather than each of its files, and
+  // staged renames are not looked for.
+  std::vector<std::string> args = {"status", "--porcelain", "-unormal",
+                                   "--no-renames"};
   if (!path_filter_.empty()) {
     args.emplace_back("--");
     args.insert(args.end(), path_filter_.begin(), path_filter_.end());
