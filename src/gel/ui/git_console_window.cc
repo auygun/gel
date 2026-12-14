@@ -146,6 +146,8 @@ void GitConsoleWindow::Clear() {
   lines_.clear();
   line_types_.clear();
   runner_.task_output().clear();
+  // The search matches and the selection refer to the removed lines.
+  text_viewer_.Reset();
 }
 
 void GitConsoleWindow::ConfirmKill() {

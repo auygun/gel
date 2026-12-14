@@ -267,9 +267,18 @@ void TextViewer::Update(float width,
     content_top_right_ = ImVec2(wpos.x + wsz.x - sb, wpos.y);
 
     // Scroll to the current search match, centering only if not visible.
-    if (search_.ConsumeScrollRequest() && search_.current() >= 0 &&
-        search_.current() < static_cast<int>(search_.matches().size())) {
-      auto& current_match = search_.matches()[search_.current()];
+    // The match is checked against the content too: a line can be replaced
+    // in place (e.g. a progress line in the console) after it was searched.
+    const TextViewerSearch::Match* match =
+        search_.current() >= 0 &&
+                search_.current() < static_cast<int>(search_.matches().size())
+            ? &search_.matches()[search_.current()]
+            : nullptr;
+    if (search_.ConsumeScrollRequest() && match &&
+        match->line < static_cast<int>(content.size()) &&
+        static_cast<size_t>(match->offset) + search_.term().size() <=
+            content[match->line].size()) {
+      auto& current_match = *match;
       double target_y = static_cast<double>(current_match.line) *
                         static_cast<double>(line_height);
       float cur_scroll = ImGui::GetScrollY();

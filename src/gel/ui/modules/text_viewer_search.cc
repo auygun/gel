@@ -28,8 +28,10 @@ bool TextViewerSearch::Update(const std::string& term,
     search_complete_ = term_.empty();
     pending_ = false;
   } else if (!term_.empty() && line_count != last_count_) {
-    if (last_count_ < 0) {
-      // Content changed entirely. Full rebuild.
+    if (last_count_ < 0 || line_count < last_count_) {
+      // Content changed entirely, or lines were removed (e.g. a cleared
+      // console) without a Reset(), which would leave matches on lines that
+      // no longer exist. Full rebuild.
       matches_.clear();
       current_ = -1;
       search_progress_ = 0;
