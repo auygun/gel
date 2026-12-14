@@ -150,7 +150,10 @@ bool Exec::Start(const std::vector<std::string>& args,
   SetHandleInformation(out_pipe_[Pipe::kRead], HANDLE_FLAG_INHERIT, 0);
   SetHandleInformation(err_pipe_[Pipe::kRead], HANDLE_FLAG_INHERIT, 0);
 
-  // Build the command line string with each argument quoted and escaped.
+  // Build the command line string with each argument quoted and escaped, as
+  // the C runtime parses it back into arguments: backslashes are literal
+  // except before a '"', where 2n of them stand for n backslashes, and 2n+1
+  // for n backslashes and a literal '"'.
   std::string cmd_line;
   for (size_t i = 0; i < args.size(); ++i) {
     if (i > 0)
@@ -159,18 +162,19 @@ bool Exec::Start(const std::vector<std::string>& args,
     size_t num_backslashes = 0;
     for (char c : args[i]) {
       if (c == '\\') {
+        // Written once it is known whether a '"' follows.
         ++num_backslashes;
-      } else if (c == '"') {
-        cmd_line.append(num_backslashes * 2 + 1, '\\');
-        cmd_line += '"';
-        num_backslashes = 0;
-      } else {
-        num_backslashes = 0;
+        continue;
       }
+      if (c == '"')
+        cmd_line.append(num_backslashes * 2 + 1, '\\');
+      else
+        cmd_line.append(num_backslashes, '\\');
       cmd_line += c;
+      num_backslashes = 0;
     }
-    // Escape trailing backslashes so they don't escape the closing quote.
-    cmd_line.append(num_backslashes, '\\');
+    // Followed by the closing quote, which they must not escape.
+    cmd_line.append(num_backslashes * 2, '\\');
     cmd_line += '"';
   }
 

@@ -221,8 +221,12 @@ executable("gel") {
       "askpass_win.cc",
       "gel.rc",
     ]
+    inputs = [ "gel.exe.manifest" ]
     deps += [ ":icon_ico" ]
     libs = [ "shell32.lib" ]
+
+    # gel.rc embeds gel.exe.manifest.
+    ldflags = [ "/MANIFEST:NO" ]
   } else {
     sources += [ "askpass_posix.cc" ]
   }
