@@ -52,6 +52,8 @@ class Exec {
 
   // Detach the child process, allowing it to continue running independently.
   // Closes all pipes and releases process handles without killing or waiting.
+  // On POSIX, a thread waits for it in the background, so that it doesn't
+  // stay a zombie once it exits.
   void Detach();
 
   // Write data to the child's stdin. Only valid after Start() with

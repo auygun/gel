@@ -9,8 +9,11 @@
 #include <pthread.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <algorithm>
 #include <cerrno>
+#include <climits>
 #include <csignal>
+#include <cstdint>
 #include <cstring>
 #include <mutex>
 
@@ -43,6 +46,32 @@ std::vector<std::string> BuildEnvironment(const Exec::Environment& env) {
     var += value;
   }
   return result;
+}
+
+void* WaitForChild(void* arg) {
+  auto pid = static_cast<pid_t>(reinterpret_cast<intptr_t>(arg));
+  while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
+  }
+  return nullptr;
+}
+
+// Waits for a detached child to exit, so that it doesn't stay a zombie, and
+// count against the user's process limit, until Gel exits. On a thread of
+// its own, with a small stack, blocked in waitpid() for that child alone:
+// waiting for any child would take the exit status of the ones polled for.
+void ReapInBackground(pid_t pid) {
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  pthread_attr_setstacksize(&attr,
+                            std::max<size_t>(PTHREAD_STACK_MIN, 256 * 1024));
+  pthread_t thread;
+  if (pthread_create(&thread, &attr, WaitForChild,
+                     reinterpret_cast<void*>(static_cast<intptr_t>(pid))) !=
+      0) {
+    DLOG(0) << "Can't wait for detached pid " << pid;
+  }
+  pthread_attr_destroy(&attr);
 }
 
 }  // namespace
@@ -239,6 +268,10 @@ void Exec::Detach() {
   err_pipe_.CloseAll();
   out_.clear();
   err_.clear();
+  // Not once Poll() has reaped it, when the pid may belong to another
+  // process by now.
+  if (status_ == Status::RUNNING && pid_ > 0)
+    ReapInBackground(pid_);
   status_ = Status::UNINITIALIZED;
   pid_ = 0;
 }
