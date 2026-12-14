@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <random>
 
 #include "gel/ui/style.h"
 #include "gel/ui/upper_panel/commit_graph.h"
@@ -450,13 +451,51 @@ void PersistentSettings::Save() {
     j["ext_mappings"] = mappings;
   }
 
-  std::ofstream file(path);
-  if (!file) {
-    LOG(0) << "Failed to open " << path << " for writing";
-    return;
+  // Strings that aren't valid UTF-8 (e.g. a path on Linux, which can be any
+  // bytes) would make dump() throw; replace the invalid bytes instead.
+  std::string text =
+      j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
+  text += '\n';
+
+  // A symlinked settings file (e.g. into a dotfiles repository) stays a
+  // symlink: the file it points to is the one replaced below.
+  auto target = path;
+  for (int i = 0; i < 40 && std::filesystem::is_symlink(target, ec); i++) {
+    auto link = std::filesystem::read_symlink(target, ec);
+    if (ec)
+      break;
+    target = link.is_absolute() ? link : target.parent_path() / link;
   }
 
-  file << j.dump(2) << "\n";
+  // Written to a temporary file that then replaces the settings file, so a
+  // failed or interrupted write leaves the previous settings intact. The name
+  // is unique so that another Gel window saving at the same time doesn't
+  // write to the same temporary file.
+  auto tmp_path = target;
+  tmp_path += ".tmp" + std::to_string(std::random_device()());
+  {
+    std::ofstream file(tmp_path, std::ios::binary);
+    if (!file) {
+      LOG(0) << "Failed to open " << tmp_path << " for writing";
+      return;
+    }
+    file << text;
+    file.close();
+    if (!file) {
+      LOG(0) << "Failed to write " << tmp_path;
+      std::filesystem::remove(tmp_path, ec);
+      return;
+    }
+  }
+  // Keeps permissions the user gave the file.
+  auto status = std::filesystem::status(target, ec);
+  if (!ec && std::filesystem::exists(status))
+    std::filesystem::permissions(tmp_path, status.permissions(), ec);
+  std::filesystem::rename(tmp_path, target, ec);
+  if (ec) {
+    LOG(0) << "Failed to replace " << target << ": " << ec.message();
+    std::filesystem::remove(tmp_path, ec);
+  }
 }
 
 void PersistentSettings::SanitizeLayoutValues(int width, int height) {

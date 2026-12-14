@@ -35,7 +35,10 @@ void DefaultTooltip(const char* text) {
 }  // namespace
 
 void SearchBar::SetTerm(const std::string& term) {
-  snprintf(input_, kInputSize, "%s", term.c_str());
+  // Truncated at a character boundary: a split character would be invalid
+  // UTF-8 in the search history, which is saved to the settings file.
+  size_t len = base::Utf8SafePrefixLength(term, kInputSize - 1);
+  snprintf(input_, kInputSize, "%.*s", static_cast<int>(len), term.c_str());
   // ImGui keeps its own copy of the text while the field is being edited.
   // Make it pick up the new text on the next Update().
   reload_ = true;
