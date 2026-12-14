@@ -656,20 +656,19 @@ void MainWindow::OnRevertAllRequested() {
   // selected commit, or only some of the unstaged ones while it loads. Both
   // commands take the whole working tree, so no list of thousands of paths
   // exceeds the command line's length limit.
+  // Not offered with a path filter (see CommitHistory), which these commands
+  // would have to be limited to.
+  if (git_status_.HasPathFilter())
+    return;
   bool tracked = git_status_.has_tracked_unstaged();
   bool untracked = git_status_.has_untracked();
   if (!tracked && !untracked)
     return;
-  std::vector<std::string> pathspecs =
-      git_status_.HasPathFilter()
-          ? TopLevelPathspecs(git_repo_.toplevel(), git_status_.path_filter())
-          : std::vector<std::string>{"."};
   popup_modal_.ShowConfirmation(
       "Revert Changes?", "Revert all unstaged changes? They will be lost.",
-      [this, tracked, untracked, pathspecs = std::move(pathspecs)]() {
-        auto args = [&](std::vector<std::string> cmd) {
-          cmd.emplace_back("--");
-          cmd.insert(cmd.end(), pathspecs.begin(), pathspecs.end());
+      [this, tracked, untracked]() {
+        auto args = [](std::vector<std::string> cmd) {
+          cmd.insert(cmd.end(), {"--", "."});
           return cmd;
         };
         // git checkout fails, changing nothing, if there are no tracked

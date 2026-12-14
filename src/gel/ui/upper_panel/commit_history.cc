@@ -658,8 +658,15 @@ void CommitHistory::RenderUnstagedRow(const Table::RowContext& row) {
     bool busy = runner_.IsCommandBusy();
     if (ImGui::MenuItem("Stage All Files to Commit", nullptr, false, !busy))
       runner_.Run({"add", "-A"}, RefreshScope::kLocal);
-    if (ImGui::MenuItem("Revert All Files", nullptr, false, !busy))
+    // The path filter from the command line can't be passed on reliably:
+    // made relative to the top level, a pathspec with magic, such as
+    // ":(exclude)dir", would no longer exclude anything.
+    bool filtered = git_log_.HasPathFilter();
+    if (ImGui::MenuItem("Revert All Files", nullptr, false, !busy && !filtered))
       delegate_.OnRevertAllRequested();
+    if (filtered && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal |
+                                         ImGuiHoveredFlags_AllowWhenDisabled))
+      ImGui::SetTooltip("Not available with a path filter");
     ImGui::EndPopup();
   }
   ImGui::PopStyleVar(2);
