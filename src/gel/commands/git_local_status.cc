@@ -45,10 +45,11 @@ void GitLocalStatus::OnStarted() {
   run_has_tracked_unstaged_ = false;
   run_has_untracked_ = false;
   run_has_staged_ = false;
+  run_result_handed_over_ = false;
 }
 
 void GitLocalStatus::OnOutput(std::string line) {
-  if (line.size() < 4)
+  if (run_result_handed_over_ || line.size() < 4)
     return;
 
   char x = line[0];
@@ -67,11 +68,20 @@ void GitLocalStatus::OnOutput(std::string line) {
     if (y != ' ')
       run_has_tracked_unstaged_ = true;
   }
+
+  if (run_has_tracked_unstaged_ && run_has_untracked_ && run_has_staged_)
+    HandOverResult();
 }
 
 void GitLocalStatus::OnFinished(Exec::Status status, int exit_code) {
+  if (!run_result_handed_over_)
+    HandOverResult();
+}
+
+void GitLocalStatus::HandOverResult() {
   // Handed over complete, so that the main thread never sees the partial
   // result of a check still running.
+  run_result_handed_over_ = true;
   std::scoped_lock lock(result_lock_);
   result_has_tracked_unstaged_ = run_has_tracked_unstaged_;
   result_has_untracked_ = run_has_untracked_;

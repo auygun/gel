@@ -52,6 +52,9 @@ class GitLocalStatus final : public Git {
   bool run_has_tracked_unstaged_ = false;
   bool run_has_untracked_ = false;
   bool run_has_staged_ = false;
+  // Set once the result has been handed over, before the check ended if all
+  // kinds of changes were found, as the rest of the output can't change it.
+  bool run_result_handed_over_ = false;
 
   // The result of the last completed check, handed over from the worker
   // thread, protected by result_lock_.
@@ -60,6 +63,9 @@ class GitLocalStatus final : public Git {
   bool result_has_tracked_unstaged_ = false;
   bool result_has_untracked_ = false;
   bool result_has_staged_ = false;
+
+  // Hands the running check's result over to the main thread.
+  void HandOverResult();
 
   void OnStarted() final;
   void OnOutput(std::string line) final;
