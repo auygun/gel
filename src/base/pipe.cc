@@ -18,6 +18,22 @@
 #endif
 #endif
 
+#if !defined(OS_WIN)
+namespace {
+
+// Pipes aren't inherited by the processes started, but for the ends dup2()ed
+// to a child's stdin, stdout and stderr, which dup2() makes inheritable. A
+// process holding a copy of another one's pipe keeps it open, e.g. the write
+// end of a git command's stdin, so that git never sees the end of its input.
+// Where a descriptor can't be created that way, it is marked right after, and
+// Exec keeps processes from being started in between.
+void SetCloseOnExec(int fd) {
+  fcntl(fd, F_SETFD, FD_CLOEXEC);
+}
+
+}  // namespace
+#endif
+
 Pipe::Pipe() = default;
 
 Pipe::~Pipe() {
@@ -56,9 +72,13 @@ bool Pipe::Create() {
   sa.nLength = sizeof(SECURITY_ATTRIBUTES);
   sa.bInheritHandle = TRUE;
   return CreatePipe(&handles_[kRead], &handles_[kWrite], &sa, 0) != 0;
+#elif defined(OS_LINUX)
+  return pipe2(fd_, O_CLOEXEC) == 0;
 #else
   if (pipe(fd_))
     return false;
+  SetCloseOnExec(fd_[kRead]);
+  SetCloseOnExec(fd_[kWrite]);
   return true;
 #endif
 }
@@ -106,6 +126,8 @@ bool Pipe::CreatePty() {
   // openpty() opens the slave with O_NOCTTY.
   if (openpty(&fd_[kRead], &fd_[kWrite], nullptr, nullptr, nullptr) != 0)
     return false;
+  SetCloseOnExec(fd_[kRead]);
+  SetCloseOnExec(fd_[kWrite]);
   // Pass "\n" through as it is, rather than as "\r\n".
   termios attrs;
   if (tcgetattr(fd_[kWrite], &attrs) == 0) {

@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <mutex>
 
 #include "third_party/kaliber/base/log.h"
 
@@ -70,6 +71,12 @@ bool Exec::Start(const std::vector<std::string>& args,
       envp.push_back(var.data());
     envp.push_back(nullptr);
   }
+
+  // Pipes and pseudo-terminals that can't be created close-on-exec (see
+  // pipe.cc) are marked right after. Keeps another thread from starting a
+  // process in between, which would inherit them.
+  static std::mutex create_and_fork_lock;
+  std::scoped_lock lock(create_and_fork_lock);
 
   if (with_stdin && !in_pipe_.Create()) {
     DLOG(0) << "in_pipe failed";
