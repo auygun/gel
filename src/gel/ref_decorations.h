@@ -53,6 +53,11 @@ class RefDecorations {
   // Returns the labels for |commit|, or nullptr if it has none.
   const Decoration* Find(const std::string& commit) const;
 
+  // True if tag |name| is an annotated tag, i.e. points to a tag object, as
+  // of the last refresh. False for a tag not resolved yet, whose label isn't
+  // shown on a commit.
+  bool IsAnnotatedTag(const std::string& name) const;
+
   // The checked-out branch, empty when HEAD is detached.
   const std::string& head_branch() const { return head_branch_; }
 

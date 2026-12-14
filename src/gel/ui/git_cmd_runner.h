@@ -105,10 +105,12 @@ class GitCmdRunner {
   // command slot is occupied. |scope| is passed to the result callback so it
   // can skip a full refresh for commands with limited effect. |on_failure|,
   // if set, is called if this command fails, before the error callback. It
-  // isn't called for a command queued with RunNext().
+  // isn't called for a command queued with RunNext(). |env| is added to the
+  // environment of this command only.
   bool Run(std::vector<std::string> args,
            RefreshScope scope = RefreshScope::kFull,
-           FailureCallback on_failure = {});
+           FailureCallback on_failure = {},
+           Exec::Environment env = {});
 
   // Queues a command to run after the current one, and any queued before it,
   // finish successfully. Ignored if no command is running. The result
@@ -214,11 +216,14 @@ class GitCmdRunner {
   std::deque<AskpassServer::Request> prompts_;
 
   void PrependTopLevel(std::vector<std::string>& args);
-  // Prepends the top level and echoes the command to task_output_.
-  void PrepareArgs(std::vector<std::string>& args);
-  // Runs |args| in the serialized slot and logs that its process started, or
-  // failed to start.
-  bool StartCmd(std::vector<std::string> args);
+  // Prepends the top level and echoes the command, with |env|, to
+  // task_output_.
+  void PrepareArgs(std::vector<std::string>& args,
+                   const Exec::Environment& env = {});
+  // Runs |args| in the serialized slot, with |extra_env| added to its
+  // environment, and logs that its process started, or failed to start.
+  bool StartCmd(std::vector<std::string> args,
+                Exec::Environment extra_env = {});
   // Logs that the process in the serialized slot ended, and how.
   void AppendEndLine(const GitCmd::Result& result);
   // Appends |text| to task_output_ as an info line.

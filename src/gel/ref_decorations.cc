@@ -88,6 +88,16 @@ void RefDecorations::Update() {
   }
 }
 
+bool RefDecorations::IsAnnotatedTag(const std::string& name) const {
+  auto ref = refs_.find({Ref::Kind::kTag, name});
+  if (ref == refs_.end())
+    return false;
+  // A lightweight tag's object peels to itself.
+  auto peeled = peeled_.find(ref->second.object);
+  return peeled != peeled_.end() && !peeled->second.empty() &&
+         peeled->second != ref->second.object;
+}
+
 const RefDecorations::Decoration* RefDecorations::Find(
     const std::string& commit) const {
   if (decorations_.empty())

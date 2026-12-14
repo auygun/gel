@@ -69,7 +69,8 @@ bool GitCmdRunner::MayFailPartway(const std::string& cmd_name) {
 
 bool GitCmdRunner::Run(std::vector<std::string> args,
                        RefreshScope scope,
-                       FailureCallback on_failure) {
+                       FailureCallback on_failure,
+                       Exec::Environment env) {
   if (cmd_.running())
     return false;
 
@@ -95,8 +96,8 @@ bool GitCmdRunner::Run(std::vector<std::string> args,
   }
 
   on_failure_ = std::move(on_failure);
-  PrepareArgs(args);
-  if (!StartCmd(std::move(args))) {
+  PrepareArgs(args, env);
+  if (!StartCmd(std::move(args), std::move(env))) {
     // Nothing runs, so the task is left as it was.
     task_ = prev_task;
     task_state_ = prev_task_state;
@@ -123,21 +124,31 @@ void GitCmdRunner::Kill(int chain_id) {
   cmd_.Kill();
 }
 
-void GitCmdRunner::PrepareArgs(std::vector<std::string>& args) {
+void GitCmdRunner::PrepareArgs(std::vector<std::string>& args,
+                               const Exec::Environment& env) {
   PrependTopLevel(args);
   // Add command to output for all commands
-  std::string echo = "$ git";
+  std::string echo = "$ ";
+  for (auto& [name, value] : env) {
+    echo += name;
+    echo += '=';
+    echo += value;
+    echo += ' ';
+  }
+  echo += "git";
   for (auto& arg : args)
     echo += ' ' + arg;
   task_output_.push_back({ConsoleLine::Type::kCommand, std::move(echo)});
 }
 
-bool GitCmdRunner::StartCmd(std::vector<std::string> args) {
+bool GitCmdRunner::StartCmd(std::vector<std::string> args,
+                            Exec::Environment extra_env) {
   // Lets git and ssh ask for passwords and passphrases in the console.
   Exec::Environment env = AskpassServer::Get().GetEnvironment();
   // Git takes stderr for a terminal (see the constructor). Keep it from
   // writing escape sequences to it, such as for clearing a progress line.
   env.emplace_back("TERM", "dumb");
+  env.insert(env.end(), extra_env.begin(), extra_env.end());
   cmd_.set_environment(std::move(env));
   if (!cmd_.Run(std::move(args))) {
     AppendInfoLine("Failed to start the process.");

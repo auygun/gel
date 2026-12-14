@@ -492,7 +492,15 @@ bool CommitHistory::RestoreSelection(int history_index) {
 void CommitHistory::MoveRef(bool is_tag,
                             const std::string& name,
                             const std::string& commit) {
-  if (is_tag) {
+  if (is_tag && ref_decorations_.IsAnnotatedTag(name)) {
+    // Replacing an annotated tag, git fills in the editor with the old tag's
+    // message (without its signature, which signed the old commit), and the
+    // ":" editor takes it as is. So the tag keeps its message, rather than
+    // becoming a lightweight tag. "verbatim" keeps lines starting with "#".
+    // The tagger and date become the current ones.
+    runner_.Run({"tag", "-f", "-a", "--cleanup=verbatim", name, commit},
+                RefreshScope::kRefs, {}, {{"GIT_EDITOR", ":"}});
+  } else if (is_tag) {
     runner_.Run({"tag", "-f", name, commit}, RefreshScope::kRefs);
   } else if (name == ref_decorations_.head_branch()) {
     // "git branch -f" refuses to move the checked-out branch. Reset it
