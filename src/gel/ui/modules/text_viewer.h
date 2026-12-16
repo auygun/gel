@@ -223,6 +223,12 @@ class TextViewer {
   // one. Without one, to the first match from the top of the view going down,
   // or from its bottom going up.
   void NavigateSearch(int direction);
+  // The exact scroll offset of the view at the float scroll position
+  // |scroll_y|: scroll_exact_target_, unless there is none or the view was
+  // moved some other way (e.g. with the scrollbar) since it was set, which
+  // drops it once Update() notices. ImGui keeps the scroll position in a
+  // float, which past 2^24 pixels misses the target by a few pixels.
+  double ExactScrollY(float scroll_y) const;
   void HandleKeyboardShortcuts(std::span<const std::string> content,
                                int s_line,
                                int s_char,

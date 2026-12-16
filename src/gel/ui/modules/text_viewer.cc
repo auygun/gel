@@ -78,13 +78,25 @@ void TextViewer::NavigateSearch(int direction) {
     float lh = 2.0f * std::ceil(ImGui::GetTextLineHeight() * 0.5f);
     if (lh <= 0) {
       search_.NavigateFrom(0, -1, direction);
-    } else if (direction > 0) {
-      search_.NavigateFrom(static_cast<int>(prev_scroll_y_ / lh), -1, 1);
     } else {
-      float bottom = prev_scroll_y_ + std::max(0.0f, view_height_ - 1.0f);
-      search_.NavigateFrom(static_cast<int>(bottom / lh) + 1, -1, -1);
+      // As of the last frame, before the child window begins.
+      double top = ExactScrollY(prev_scroll_y_);
+      if (direction > 0) {
+        search_.NavigateFrom(static_cast<int>(top / lh), -1, 1);
+      } else {
+        double bottom = top + std::max(0.0f, view_height_ - 1.0f);
+        search_.NavigateFrom(static_cast<int>(bottom / lh) + 1, -1, -1);
+      }
     }
   }
+}
+
+double TextViewer::ExactScrollY(float scroll_y) const {
+  // As the scroll change check in Update() drops it.
+  bool dropped = suppress_scroll_report_ == 0 && scroll_y != prev_scroll_y_ &&
+                 wheel_scroll_frames_ == 0;
+  return scroll_exact_target_ >= 0 && !dropped ? scroll_exact_target_
+                                               : static_cast<double>(scroll_y);
 }
 
 TextViewer::FindRequest TextViewer::HandleFindShortcuts(
@@ -281,11 +293,10 @@ void TextViewer::Update(float width,
       auto& current_match = *match;
       double target_y = static_cast<double>(current_match.line) *
                         static_cast<double>(line_height);
-      float cur_scroll = ImGui::GetScrollY();
+      double cur_scroll = ExactScrollY(ImGui::GetScrollY());
       float window_h = ImGui::GetWindowHeight();
-      float target_yf = static_cast<float>(target_y);
-      bool need_scroll = target_yf < cur_scroll ||
-                         target_yf + line_height > cur_scroll + window_h;
+      bool need_scroll = target_y < cur_scroll ||
+                         target_y + line_height > cur_scroll + window_h;
       if (need_scroll) {
         user_moved_view_ = true;
         ImGui::SetScrollY(
@@ -339,7 +350,9 @@ void TextViewer::Update(float width,
       scroll_to_highlight_ = false;
     }
 
-    // Re-enable top line tracking when the user scrolls manually.
+    // Re-enable top line tracking when the user scrolls manually, and drop the
+    // exact target, which no longer describes the view. ExactScrollY() follows
+    // the same rule.
     float scroll_y = ImGui::GetScrollY();
     if (suppress_scroll_report_ > 0) {
       suppress_scroll_report_--;
