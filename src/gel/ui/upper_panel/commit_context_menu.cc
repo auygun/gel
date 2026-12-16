@@ -48,6 +48,34 @@ void CreateRef(GitCmdRunner& runner,
   ImGui::CloseCurrentPopup();
 }
 
+// Runs "git push <remote> refs/tags/<tag>". If it fails (e.g. the remote has
+// another tag of that name, as after moving the tag), git's error is shown
+// with an offer to force push the tag, replacing the remote's. Offered on any
+// failure, as git's messages can be translated; git's error tells whether
+// forcing helps.
+void PushTag(GitCmdRunner& runner,
+             const ConfirmFn& confirm,
+             const std::string& remote,
+             const std::string& tag) {
+  // The full ref name keeps a branch of the same name from being pushed
+  // instead.
+  std::string ref = "refs/tags/" + tag;
+  auto on_failure = [&runner, confirm, remote, tag,
+                     ref](const std::string& error) {
+    std::string msg = error.empty() ? "Command failed." : error;
+    msg += "\n\nForce push tag '" + tag + "' to " + remote +
+           ", replacing the remote's tag (git push " + remote + " +" + ref +
+           ")? Clones that fetched the old tag keep it unless they fetch with "
+           "--force.";
+    // "+" forces this ref only.
+    confirm("push failed", std::move(msg), [&runner, remote, ref] {
+      runner.Run({"push", remote, "+" + ref}, RefreshScope::kRefs);
+    });
+    return true;
+  };
+  runner.Run({"push", remote, ref}, RefreshScope::kRefs, std::move(on_failure));
+}
+
 // Runs "git branch -m <branch> <new name>", where <new name> is the text in
 // |buf|. If it fails (e.g. a branch with the new name exists), git's error is
 // shown with an offer to force the rename with "-M". Once the command has
@@ -241,11 +269,8 @@ void RenderTagMenuItems(
       ref_decorations.remotes_known() && ref_decorations.remotes().empty();
   if (ImGui::BeginMenu("Push", !no_remotes && !runner.IsCommandBusy())) {
     for (const auto& remote : ref_decorations.remotes()) {
-      // The full ref name keeps a branch of the same name from being pushed
-      // instead.
       if (ImGui::MenuItem(("To " + remote).c_str()))
-        runner.Run({"push", remote, "refs/tags/" + tag_name},
-                   RefreshScope::kRefs);
+        PushTag(runner, confirm, remote, tag_name);
     }
     ImGui::EndMenu();
   }

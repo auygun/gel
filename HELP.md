@@ -316,7 +316,8 @@ Right-click a tag:
 
 - **Checkout (detached)** -- Check out the tag's commit, without a branch.
 - **Reset** -- Move the current branch to it (soft, mixed or hard).
-- **Push** -- Push the tag to a remote.
+- **Push** -- Push the tag to a remote. If it fails, e.g. as the remote has
+  the tag on another commit, Gel shows git's error and offers to force it.
 - **Copy tag name**.
 - **Open in new window** -- A new Gel showing the tag's history.
 - **Create tag** -- Another tag at the same commit.
