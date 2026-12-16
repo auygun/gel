@@ -62,6 +62,8 @@ class GitConsoleWindow : public TextViewer::Delegate {
   bool show_ = false;
   bool uncollapse_ = false;
   bool restore_pending_ = true;
+  // Keeps the console from taking focus as it reappears on startup.
+  bool no_focus_on_appearing_ = false;
   base::MatchOptions search_options_;
   TaskState last_state_ = TaskState::kIdle;
 

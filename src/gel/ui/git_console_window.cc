@@ -270,8 +270,12 @@ void GitConsoleWindow::DrawPromptRow() {
 void GitConsoleWindow::Update(bool window_focused) {
   if (restore_pending_) {
     restore_pending_ = false;
-    if (settings_.console_window_open)
+    if (settings_.console_window_open) {
       show_ = true;
+      // Reopened as it was left, the console shouldn't take the keyboard
+      // from the commit list.
+      no_focus_on_appearing_ = true;
+    }
   }
   bool should_show = runner_.ConsumeShowConsole();
   if (should_show && !open_) {
@@ -332,7 +336,12 @@ void GitConsoleWindow::Update(bool window_focused) {
   if (!window_focused)
     ImGui::PushStyleColor(ImGuiCol_TitleBgActive,
                           ImGui::GetStyleColorVec4(ImGuiCol_TitleBg));
-  if (ImGui::Begin(popup_title, &open_)) {
+  ImGuiWindowFlags flags = ImGuiWindowFlags_None;
+  if (no_focus_on_appearing_) {
+    flags |= ImGuiWindowFlags_NoFocusOnAppearing;
+    no_focus_on_appearing_ = false;
+  }
+  if (ImGui::Begin(popup_title, &open_, flags)) {
     bool focused =
         ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     text_viewer_.set_keyboard_scroll(focused);
