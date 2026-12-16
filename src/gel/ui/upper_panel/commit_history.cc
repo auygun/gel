@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstring>
+#include <span>
 #include <string_view>
 #include <type_traits>
 
@@ -26,6 +27,7 @@ struct TagTooltipArgs {
   bool& any_hovered;
   bool tooltip_suppressed;
   ImVec2 window_padding;
+  RefDecorations& ref_decorations;
 };
 struct ContextMenuArgs {
   CommitContextMenu& menu;
@@ -102,11 +104,13 @@ struct LabelFrame {
 
 // Draws the background and border of a label showing |text| with its top-left
 // corner (a tag's arrow tip) at |pos|. Tags get a left-pointing arrow shape,
-// branches and the stash are rounded rectangles.
+// with a hole in the arrow, like a paper tag's eyelet, when |annotated|.
+// Branches and the stash are rounded rectangles.
 LabelFrame DrawLabelFrame(ImDrawList* dl,
                           ImVec2 pos,
                           const std::string& text,
-                          LabelKind kind) {
+                          LabelKind kind,
+                          bool annotated = false) {
   float font_size = ImGui::GetFontSize();
   float pad_x = font_size * 0.3f;
   float pad_y = font_size * 0.05f;
@@ -139,6 +143,13 @@ LabelFrame DrawLabelFrame(ImDrawList* dl,
     dl->AddLine(rect_min, ImVec2(rect_max.x, rect_min.y), border);
     dl->AddLine(ImVec2(rect_max.x, rect_min.y), rect_max, border);
     dl->AddLine(rect_max, ImVec2(rect_min.x, rect_max.y), border);
+    if (annotated) {
+      // Within the arrow, so the label is as wide as a lightweight tag's.
+      // Filled with the border color rather than cut out: the row behind
+      // can be any color, such as the selection's.
+      dl->AddCircleFilled(ImVec2(tip_x + arrow_w * 0.75f, mid_y),
+                          font_size * 0.15f, border);
+    }
   } else {
     dl->AddRectFilled(rect_min, rect_max, bg, rounding);
     dl->AddRect(rect_min, rect_max, border, rounding);
@@ -147,14 +158,75 @@ LabelFrame DrawLabelFrame(ImDrawList* dl,
   return {rect_min, rect_max, ImVec2(rect_min.x + pad_x, rect_min.y + pad_y)};
 }
 
+// Shows a tooltip for the last item, a label standing for |tags|, after the
+// hover delay: the tags' labels with |show_names|, and for a single annotated
+// tag its tagger, date and message, like "git show". Shows nothing if there is
+// nothing to show.
+void TagTooltip(TagTooltipArgs& args,
+                std::span<const std::string> tags,
+                bool show_names) {
+  if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    return;
+  args.any_hovered = true;
+  // Requested on hover rather than when the tooltip shows, so the message is
+  // usually loaded by then.
+  const RefDecorations::TagMessage* message =
+      tags.size() == 1 ? args.ref_decorations.GetTagMessage(tags[0]) : nullptr;
+  if (args.tooltip_suppressed || (!message && !show_names))
+    return;
+  if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal |
+                            ImGuiHoveredFlags_Stationary |
+                            ImGuiHoveredFlags_AllowWhenDisabled)) {
+    return;
+  }
+
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, args.window_padding);
+  bool open = ImGui::BeginTooltip();
+  ImGui::PopStyleVar();
+  if (!open)
+    return;
+  if (message) {
+    ImGui::Text("tag %s", tags[0].c_str());
+    if (!message->loaded) {
+      ImGui::TextDisabled("Loading...");
+    } else {
+      if (!message->tagger.empty())
+        ImGui::Text("Tagger: %s", message->tagger.c_str());
+      if (!message->date.empty())
+        ImGui::Text("Date:   %s", message->date.c_str());
+      if (!message->message.empty()) {
+        ImGui::Spacing();
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
+        ImGui::TextUnformatted(message->message.c_str());
+        ImGui::PopTextWrapPos();
+      }
+      if (message->truncated)
+        ImGui::TextDisabled("...");
+    }
+  } else {
+    // As labels, so annotated tags stand out as in the row.
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    uint32_t text_col = ImGui::GetColorU32(ImGuiCol_Text);
+    for (const auto& tag : tags) {
+      ImVec2 pos = ImGui::GetCursorScreenPos();
+      LabelFrame frame =
+          DrawLabelFrame(dl, pos, tag, LabelKind::kTag,
+                         args.ref_decorations.IsAnnotatedTag(tag));
+      dl->AddText(frame.text_pos, text_col, tag.c_str());
+      ImGui::Dummy(ImVec2(frame.rect_max.x - pos.x, frame.rect_max.y - pos.y));
+    }
+  }
+  ImGui::EndTooltip();
+}
+
 // Renders stash, tag and branch labels as individually bordered rectangles.
 // The stash label comes first, then tags with a left-pointing arrow shape, then
-// branches as rounded rectangles. The active branch (matching |head_branch|) is
-// drawn bold. When tags are collapsed and |tooltip_args| is provided, shows a
-// tooltip with the full tag list on hover. When |ctx_args| is provided, labels
-// get context menus, and tags and local branches can be dragged onto another
-// commit to move them. With |disabled| the label text is drawn in the disabled
-// color.
+// branches as rounded rectangles. Annotated tags get a hole in the arrow. The
+// checked-out branch is drawn bold. When |tooltip_args| is provided, collapsed
+// tags show the full tag list on hover, and annotated tags their message. When
+// |ctx_args| is provided, labels get context menus, and tags and local branches
+// can be dragged onto another commit to move them. With |disabled| the label
+// text is drawn in the disabled color.
 struct LabelInteraction {
   bool clicked = false;
   bool hovered = false;
@@ -163,24 +235,26 @@ LabelInteraction RenderBranchLabels(
     const std::vector<std::string>& tags,
     const std::vector<RefDecorations::BranchInfo>& branches,
     bool is_stash,
-    const std::string& head_branch,
+    const RefDecorations& ref_decorations,
     bool disabled,
     TagTooltipArgs* tooltip_args = nullptr,
     ContextMenuArgs* ctx_args = nullptr) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   float spacing = ImGui::GetFontSize() * 0.3f;
+  const std::string& head_branch = ref_decorations.head_branch();
 
   LabelInteraction result;
 
   // |ref_name| is the full name of the ref the label stands for, or null when
   // the label can't be dragged.
   auto render_label = [&](const std::string& name, LabelKind kind,
-                          const std::string* ref_name = nullptr) {
+                          const std::string* ref_name = nullptr,
+                          bool annotated = false) {
     bool is_head = kind == LabelKind::kBranch && (name == head_branch);
 
     ImVec2 cursor_screen = ImGui::GetCursorScreenPos();
     auto [rect_min, rect_max, text_pos] =
-        DrawLabelFrame(dl, cursor_screen, name, kind);
+        DrawLabelFrame(dl, cursor_screen, name, kind, annotated);
     ImGui::SetCursorScreenPos(text_pos);
     // Pushed around the text only, not the context menus below.
     if (disabled) {
@@ -243,33 +317,32 @@ LabelInteraction RenderBranchLabels(
       total_len += name.size();
     if (total_len > 15) {
       if (tags.size() > 1) {
-        render_label(std::to_string(tags.size()) + " tags", LabelKind::kTag);
+        // The label stands for all of them, so any annotated one counts.
+        bool any_annotated =
+            std::any_of(tags.begin(), tags.end(), [&](const std::string& tag) {
+              return ref_decorations.IsAnnotatedTag(tag);
+            });
+        render_label(std::to_string(tags.size()) + " tags", LabelKind::kTag,
+                     nullptr, any_annotated);
       } else {
         std::string truncated =
             tags[0].substr(0, base::Utf8SafePrefixLength(tags[0], 13)) + "..";
-        render_label(truncated, LabelKind::kTag, &tags[0]);
+        render_label(truncated, LabelKind::kTag, &tags[0],
+                     ref_decorations.IsAnnotatedTag(tags[0]));
       }
       if (ctx_args)
         ctx_args->menu.RenderCollapsedTagMenu(tags, ctx_args->commit,
                                               ctx_args->window_padding,
                                               ctx_args->item_spacing);
-      if (tooltip_args) {
-        std::string tooltip;
-        for (size_t i = 0; i < tags.size(); ++i) {
-          if (i > 0)
-            tooltip += '\n';
-          tooltip += tags[i];
-        }
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
-                            tooltip_args->window_padding);
-        ItemTooltip(tooltip.c_str(), tooltip_args->any_hovered,
-                    tooltip_args->tooltip_suppressed);
-        ImGui::PopStyleVar();
-      }
+      if (tooltip_args)
+        TagTooltip(*tooltip_args, tags, true);
     } else {
       int tag_idx = 0;
       for (const auto& name : tags) {
-        render_label(name, LabelKind::kTag, &name);
+        render_label(name, LabelKind::kTag, &name,
+                     ref_decorations.IsAnnotatedTag(name));
+        if (tooltip_args)
+          TagTooltip(*tooltip_args, {&name, 1}, false);
         if (ctx_args)
           ctx_args->menu.RenderTagMenu(tag_idx++, name, ctx_args->commit,
                                        ctx_args->window_padding,
@@ -561,7 +634,9 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
     ImVec2 pos(mouse.x - dragged_ref.grab_offset.x,
                mouse.y - dragged_ref.grab_offset.y);
     LabelFrame frame =
-        DrawLabelFrame(fg, pos, dragged_ref.label, dragged_ref.kind);
+        DrawLabelFrame(fg, pos, dragged_ref.label, dragged_ref.kind,
+                       dragged_ref.kind == LabelKind::kTag &&
+                           ref_decorations_.IsAnnotatedTag(dragged_ref.name));
     uint32_t text_col = ImGui::GetColorU32(ImGuiCol_Text);
     fg->AddText(frame.text_pos, text_col, dragged_ref.label.c_str());
     if (dragged_ref.kind == LabelKind::kBranch &&
@@ -700,7 +775,6 @@ void CommitHistory::RenderCommitRow(const Table::RowContext& row) {
   const GitLog::CommitInfo& info = commits_[ci];
   ImVec2 cursor = row.pos;
   float lane_spacing = row.height * 0.75f;
-  const std::string& head_branch = ref_decorations_.head_branch();
 
   // Drop target for tag and branch labels dragged from another commit.
   if (ImGui::BeginDragDropTarget()) {
@@ -738,7 +812,7 @@ void CommitHistory::RenderCommitRow(const Table::RowContext& row) {
   bool unreachable = reset_reachability_.IsUnreachable(ci);
 
   TagTooltipArgs tooltip_args{any_tag_hovered_, tag_tooltip_suppressed_,
-                              row.window_padding};
+                              row.window_padding, ref_decorations_};
   ContextMenuArgs ctx_args{context_menu_, info.commit, row.window_padding,
                            row.item_spacing};
   bool has_labels = decoration != nullptr;
@@ -747,7 +821,7 @@ void CommitHistory::RenderCommitRow(const Table::RowContext& row) {
     ImGui::SetCursorScreenPos(ImVec2(cursor.x + text_offset + 1, cursor.y));
     if (has_labels) {
       RenderBranchLabels(decoration->tags, decoration->branches,
-                         decoration->is_stash, head_branch, unreachable);
+                         decoration->is_stash, ref_decorations_, unreachable);
     }
     if (unreachable)
       ImGui::PushStyleColor(ImGuiCol_Text,
@@ -759,8 +833,8 @@ void CommitHistory::RenderCommitRow(const Table::RowContext& row) {
   }
   if (has_labels) {
     labels = RenderBranchLabels(decoration->tags, decoration->branches,
-                                decoration->is_stash, head_branch, unreachable,
-                                &tooltip_args, &ctx_args);
+                                decoration->is_stash, ref_decorations_,
+                                unreachable, &tooltip_args, &ctx_args);
   }
   if (unreachable)
     ImGui::PushStyleColor(ImGuiCol_Text,

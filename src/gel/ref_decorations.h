@@ -38,6 +38,19 @@ class RefDecorations {
     bool is_stash = false;
   };
 
+  // What "git show" prints of an annotated tag, without the signature.
+  struct TagMessage {
+    // False while loading.
+    bool loaded = false;
+    // "Name <email>", empty if the tag has no tagger.
+    std::string tagger;
+    // Local time, as in the commit list.
+    std::string date;
+    // Cut to a size that fits a tooltip.
+    std::string message;
+    bool truncated = false;
+  };
+
   explicit RefDecorations(std::function<void(bool)> busy_callback);
   ~RefDecorations();
 
@@ -57,6 +70,11 @@ class RefDecorations {
   // of the last refresh. False for a tag not resolved yet, whose label isn't
   // shown on a commit.
   bool IsAnnotatedTag(const std::string& name) const;
+
+  // The tagger, date and message of annotated tag |name|, read in the
+  // background on the first call. Null if it isn't an annotated tag (see
+  // IsAnnotatedTag()). Left empty if it couldn't be read.
+  const TagMessage* GetTagMessage(const std::string& name);
 
   // Ref |name| of |kind|, short as listed, as a revision for git commands:
   // |name|, or the full ref name if a ref of another kind has the same short
@@ -130,6 +148,10 @@ class RefDecorations {
   // Tag object -> peeled object. Empty if it could not be resolved. Persists
   // across runs since tag objects are immutable.
   std::unordered_map<std::string, std::string> peeled_;
+
+  // Tag object -> its message, for the tags GetTagMessage() was called for.
+  // Kept, as tag objects are immutable.
+  std::unordered_map<std::string, TagMessage> tag_messages_;
 
   // State of the current GitRefs run.
   uint32_t generation_ = 0;

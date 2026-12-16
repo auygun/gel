@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "base/exec.h"
+#include "base/utf8.h"
 #include "third_party/kaliber/base/thread_pool.h"
 
 namespace {
@@ -36,6 +37,77 @@ std::vector<std::string> ListRemotes() {
     pos = nl + 1;
   }
   return remotes;
+}
+
+// Reads the message of tag |name|, which points to tag object |object|.
+// Blocks: for background threads.
+RefDecorations::TagMessage ReadTagMessage(const std::string& name,
+                                          const std::string& object) {
+  // Tooltip size limits.
+  constexpr int kMaxLines = 25;
+  constexpr size_t kMaxBytes = 4000;
+
+  RefDecorations::TagMessage result;
+  result.loaded = true;
+  // NUL-terminated fields, as the message can hold any other character.
+  Exec exec;
+  if (!exec.Start({"git", "for-each-ref", "--count=1",
+                   "--format=%(objectname)%00%(taggername) %(taggeremail)%00"
+                   "%(taggerdate:format-local:%Y-%m-%d %H:%M:%S)%00"
+                   "%(contents)%00%(contents:signature)%00",
+                   "refs/tags/" + name})) {
+    return result;
+  }
+  while (exec.Poll()) {
+  }
+  if (exec.GetStatus() != Exec::Status::EXITED || exec.GetResult() != 0)
+    return result;
+  std::string_view out = exec.GetOut();
+  std::string_view fields[5];
+  for (auto& field : fields) {
+    size_t end = out.find('\0');
+    if (end == std::string_view::npos)
+      return result;
+    field = out.substr(0, end);
+    out.remove_prefix(end + 1);
+  }
+  // The tag moved since the refs were listed.
+  if (fields[0] != object)
+    return result;
+
+  auto trim = [](std::string_view s) {
+    size_t begin = s.find_first_not_of(" \t\r\n");
+    if (begin == std::string_view::npos)
+      return std::string_view();
+    return s.substr(begin, s.find_last_not_of(" \t\r\n") - begin + 1);
+  };
+  // No email without a name: " <>" for a tag without a tagger.
+  if (!trim(fields[1]).empty() && trim(fields[1]) != "<>")
+    result.tagger = trim(fields[1]);
+  result.date = fields[2];
+
+  std::string_view contents = fields[3];
+  if (!fields[4].empty() && contents.ends_with(fields[4]))
+    contents.remove_suffix(fields[4].size());
+  contents = trim(contents);
+  size_t cut = 0;
+  int lines = 1;
+  for (; cut < contents.size() && cut < kMaxBytes; ++cut) {
+    if (contents[cut] == '\n' && ++lines > kMaxLines)
+      break;
+  }
+  if (cut < contents.size()) {
+    result.truncated = true;
+    contents = contents.substr(0, base::Utf8SafePrefixLength(contents, cut));
+  }
+  for (char c : contents) {
+    // The font has no glyph for tabs.
+    if (c == '\t')
+      result.message += "    ";
+    else if (c != '\r')
+      result.message += c;
+  }
+  return result;
 }
 
 }  // namespace
@@ -96,6 +168,25 @@ bool RefDecorations::IsAnnotatedTag(const std::string& name) const {
   auto peeled = peeled_.find(ref->second.object);
   return peeled != peeled_.end() && !peeled->second.empty() &&
          peeled->second != ref->second.object;
+}
+
+const RefDecorations::TagMessage* RefDecorations::GetTagMessage(
+    const std::string& name) {
+  if (!IsAnnotatedTag(name))
+    return nullptr;
+  const std::string& object = refs_.at({Ref::Kind::kTag, name}).object;
+  auto [it, inserted] = tag_messages_.try_emplace(object);
+  if (inserted) {
+    std::weak_ptr<bool> alive = alive_;
+    base::ThreadPool::Get().PostTaskAndReplyWithResult<TagMessage>(
+        HERE, [name, object] { return ReadTagMessage(name, object); },
+        [this, alive, object](TagMessage message) {
+          if (alive.expired())
+            return;
+          tag_messages_[object] = std::move(message);
+        });
+  }
+  return &it->second;
 }
 
 std::string RefDecorations::RevisionName(Ref::Kind kind,
