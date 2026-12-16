@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <climits>
 #include <cstring>
 #include <span>
 #include <string_view>
@@ -158,21 +159,63 @@ LabelFrame DrawLabelFrame(ImDrawList* dl,
   return {rect_min, rect_max, ImVec2(rect_min.x + pad_x, rect_min.y + pad_y)};
 }
 
+// Draws the tagger, date and message of an annotated tag in a tooltip, cut to
+// |max_lines| lines of the message.
+void RenderTagMessage(const RefDecorations::TagMessage& message,
+                      int max_lines) {
+  if (!message.loaded) {
+    ImGui::TextDisabled("Loading...");
+    return;
+  }
+  if (!message.tagger.empty())
+    ImGui::Text("Tagger: %s", message.tagger.c_str());
+  if (!message.date.empty())
+    ImGui::Text("Date:   %s", message.date.c_str());
+  std::string_view text = message.message;
+  bool truncated = message.truncated;
+  size_t pos = 0;
+  for (int line = 1; line <= max_lines; ++line) {
+    size_t nl = text.find('\n', pos);
+    if (nl == std::string_view::npos)
+      break;
+    if (line == max_lines) {
+      text = text.substr(0, nl);
+      truncated = true;
+      break;
+    }
+    pos = nl + 1;
+  }
+  if (!text.empty()) {
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() +
+                           ImGui::GetFontSize() * 40.0f);
+    ImGui::TextUnformatted(text.data(), text.data() + text.size());
+    ImGui::PopTextWrapPos();
+  }
+  if (truncated)
+    ImGui::TextDisabled("...");
+}
+
 // Shows a tooltip for the last item, a label standing for |tags|, after the
-// hover delay: the tags' labels with |show_names|, and for a single annotated
-// tag its tagger, date and message, like "git show". Shows nothing if there is
-// nothing to show.
+// hover delay. With |show_names|, the tags are drawn as labels, each annotated
+// one followed by its tagger, date and message. Otherwise |tags| is a single
+// tag, and the tooltip shows only that, like "git show", if it is annotated.
 void TagTooltip(TagTooltipArgs& args,
                 std::span<const std::string> tags,
                 bool show_names) {
+  // Lines of each message when there are several, so the tooltip fits on the
+  // screen.
+  constexpr int kMaxLinesOfSeveral = 10;
+
   if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     return;
   args.any_hovered = true;
-  // Requested on hover rather than when the tooltip shows, so the message is
-  // usually loaded by then.
-  const RefDecorations::TagMessage* message =
-      tags.size() == 1 ? args.ref_decorations.GetTagMessage(tags[0]) : nullptr;
-  if (args.tooltip_suppressed || (!message && !show_names))
+  // The messages are requested on hover rather than when the tooltip shows,
+  // so they are usually loaded by then.
+  bool any_message = false;
+  for (const auto& tag : tags)
+    any_message |= args.ref_decorations.GetTagMessage(tag) != nullptr;
+  if (args.tooltip_suppressed || (!any_message && !show_names))
     return;
   if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal |
                             ImGuiHoveredFlags_Stationary |
@@ -185,35 +228,32 @@ void TagTooltip(TagTooltipArgs& args,
   ImGui::PopStyleVar();
   if (!open)
     return;
-  if (message) {
+  if (!show_names) {
     ImGui::Text("tag %s", tags[0].c_str());
-    if (!message->loaded) {
-      ImGui::TextDisabled("Loading...");
-    } else {
-      if (!message->tagger.empty())
-        ImGui::Text("Tagger: %s", message->tagger.c_str());
-      if (!message->date.empty())
-        ImGui::Text("Date:   %s", message->date.c_str());
-      if (!message->message.empty()) {
-        ImGui::Spacing();
-        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
-        ImGui::TextUnformatted(message->message.c_str());
-        ImGui::PopTextWrapPos();
-      }
-      if (message->truncated)
-        ImGui::TextDisabled("...");
-    }
+    RenderTagMessage(*args.ref_decorations.GetTagMessage(tags[0]), INT_MAX);
   } else {
     // As labels, so annotated tags stand out as in the row.
     ImDrawList* dl = ImGui::GetWindowDrawList();
     uint32_t text_col = ImGui::GetColorU32(ImGuiCol_Text);
+    int max_lines = tags.size() > 1 ? kMaxLinesOfSeveral : INT_MAX;
+    bool prev_message = false;
     for (const auto& tag : tags) {
+      const RefDecorations::TagMessage* message =
+          args.ref_decorations.GetTagMessage(tag);
+      // Apart from the message above or below.
+      if (prev_message || (message && &tag != &tags[0]))
+        ImGui::Spacing();
       ImVec2 pos = ImGui::GetCursorScreenPos();
       LabelFrame frame =
-          DrawLabelFrame(dl, pos, tag, LabelKind::kTag,
-                         args.ref_decorations.IsAnnotatedTag(tag));
+          DrawLabelFrame(dl, pos, tag, LabelKind::kTag, message != nullptr);
       dl->AddText(frame.text_pos, text_col, tag.c_str());
       ImGui::Dummy(ImVec2(frame.rect_max.x - pos.x, frame.rect_max.y - pos.y));
+      if (message) {
+        ImGui::Indent();
+        RenderTagMessage(*message, max_lines);
+        ImGui::Unindent();
+      }
+      prev_message = message != nullptr;
     }
   }
   ImGui::EndTooltip();

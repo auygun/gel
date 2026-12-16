@@ -302,10 +302,10 @@ message is kept if the dialog is closed and opened again.
 
 Branches and tags are shown as colored labels before the commit message, tags
 first. The current branch is bold. Several tags that don't fit collapse into
-an "N tags" label; hover it to list them, right-click it to reach each tag.
-Annotated tags have a dot in the arrow; hover one to see its tagger, date and
-message. The latest stash gets a **stash** label when it is in the history
-(e.g. `gel --all`).
+an "N tags" label; right-click it to reach each tag. Annotated tags have a dot
+in the arrow; hover one to see its tagger, date and message. Hovering "N tags"
+lists its tags, with the annotated ones' messages. The latest stash gets a
+**stash** label when it is in the history (e.g. `gel --all`).
 
 Drag a tag or local branch label onto another commit to move it there. The
 checked-out branch is moved with `git reset --keep`, which keeps local changes
