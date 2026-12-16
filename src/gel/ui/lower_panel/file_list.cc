@@ -28,6 +28,19 @@ void AppendLiteralPaths(std::vector<std::string>& args,
     args.push_back(":(literal)" + p);
 }
 
+// Renders one menu item per index stage of an unmerged file. Returns the
+// stage of the clicked one (1 base, 2 ours, 3 theirs), or 0.
+int StageMenuItems() {
+  int picked = 0;
+  if (ImGui::MenuItem("Base"))
+    picked = 1;
+  if (ImGui::MenuItem("Ours"))
+    picked = 2;
+  if (ImGui::MenuItem("Theirs"))
+    picked = 3;
+  return picked;
+}
+
 std::vector<std::string> BuildGitArgs(const char* cmd,
                                       const std::vector<std::string>& paths) {
   std::vector<std::string> args = {cmd};
@@ -271,7 +284,11 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
   auto commits = git_log_.GetCommits();
   int ci = delegate_.GetSelectedCommitIndex();
   bool has_commit = ci >= 0 && ci < static_cast<int>(commits.size());
-  bool can_diff = has_commit || is_unstaged || is_staged;
+  // git diff shows an unmerged file as a combined diff, which it never hands
+  // to an external tool. Its working tree file is compared against a stage
+  // picked from a submenu instead. Nothing of it is staged yet.
+  bool is_conflict = is_unstaged && entry.unmerged;
+  bool can_diff = has_commit || is_unstaged || (is_staged && !entry.unmerged);
   bool multi_selected = is_multi && multi_selection_.Size > 1;
   // A merge commit is compared against a parent picked from a
   // submenu, any other commit against its only parent.
@@ -280,12 +297,17 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
     parents = GetCommitParents(commits[ci].commit);
   bool is_merge = parents.size() > 1;
 
-  // |parent| is 1-based, 0 for a commit with no parents.
+  // |parent| is 1-based, 0 for a commit with no parents. For an unmerged
+  // file, it is the stage to compare against.
   auto external_diff = [&](int parent) {
     std::vector<std::string> args = {"difftool", "--no-prompt"};
     if (settings_.diff_tool[0])
       args.push_back(std::string("--tool=") + settings_.diff_tool);
-    if (is_staged)
+    if (is_conflict)
+      args.emplace_back(parent == 1   ? "--base"
+                        : parent == 2 ? "--ours"
+                                      : "--theirs");
+    else if (is_staged)
       args.emplace_back("--cached");
     else if (!is_unstaged) {
       // SHA-1 of the empty tree, used as parent for root commits.
@@ -304,7 +326,8 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
     std::string new_ref;
     bool new_from_worktree = false;
     if (is_unstaged) {
-      old_ref = ":";
+      // ":2:" names the ours stage of an unmerged file, ":" stage 0.
+      old_ref = is_conflict ? ":" + std::to_string(parent) + ":" : ":";
       new_from_worktree = true;
     } else if (is_staged) {
       old_ref = "HEAD";
@@ -322,7 +345,13 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
   int only_parent =
       !parents.empty() || (has_commit && !commits[ci].parents.empty()) ? 1 : 0;
 
-  if (is_merge) {
+  if (is_conflict) {
+    if (ImGui::BeginMenu("External diff", !multi_selected)) {
+      if (int stage = StageMenuItems(); stage > 0)
+        external_diff(stage);
+      ImGui::EndMenu();
+    }
+  } else if (is_merge) {
     if (ImGui::BeginMenu("External diff", !multi_selected)) {
       if (int parent = ParentMenuItems(parents); parent > 0)
         external_diff(parent);
@@ -333,7 +362,13 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
     external_diff(only_parent);
   }
   if (IsImageFile(entry.path)) {
-    if (is_merge) {
+    if (is_conflict) {
+      if (ImGui::BeginMenu("Visual diff", !multi_selected)) {
+        if (int stage = StageMenuItems(); stage > 0)
+          visual_diff(stage);
+        ImGui::EndMenu();
+      }
+    } else if (is_merge) {
       if (ImGui::BeginMenu("Visual diff", !multi_selected)) {
         if (int parent = ParentMenuItems(parents); parent > 0)
           visual_diff(parent);

@@ -74,6 +74,9 @@ struct FileEntry {
   std::string path;
   std::string old_path;
   size_t start_line = 0;
+  // A conflicted file of the local changes: its index entry still has the
+  // base, ours and theirs stages.
+  bool unmerged = false;
 };
 
 class GitDiff final : public Git {

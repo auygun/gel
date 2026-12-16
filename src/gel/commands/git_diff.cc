@@ -177,6 +177,7 @@ void GitDiff::FlushPendingEntry() {
     pending_entry_.path.clear();
     pending_entry_.old_path.clear();
     pending_entry_.start_line = 0;
+    pending_entry_.unmerged = false;
     has_pending_entry_ = false;
   }
 }
@@ -198,6 +199,7 @@ void GitDiff::OnStarted() {
   pending_entry_.path.clear();
   pending_entry_.old_path.clear();
   pending_entry_.start_line = 0;
+  pending_entry_.unmerged = false;
   has_pending_entry_ = false;
   line_count_ = 0;
   last_line_empty_ = false;
@@ -261,6 +263,7 @@ void GitDiff::OnOutput(std::string line) {
       has_pending_entry_ = true;
       pending_entry_.old_path.clear();
       pending_entry_.status = FileStatus::kSubmodule;
+      pending_entry_.unmerged = false;
       pending_entry_.path = std::move(path);
       pending_entry_.start_line = line_count_;
       // The submodule log lines that follow are not a hunk of the previous
@@ -295,6 +298,7 @@ void GitDiff::OnOutput(std::string line) {
     // even if it has special characters.
     pending_entry_.path = line.substr(16);
     pending_entry_.start_line = line_count_;
+    pending_entry_.unmerged = true;
   } else if (line.starts_with("diff --git ") ||
              line.starts_with("diff --cc ")) {
     // Insert an empty line before each file header for visual separation,
@@ -320,6 +324,9 @@ void GitDiff::OnOutput(std::string line) {
     } else {
       pending_entry_.path = UnquoteGitPath(std::string_view(line).substr(10));
       line = std::string("\x01") + pending_entry_.path;
+      // Local changes are diffed as a combined diff only for an unmerged
+      // file. A commit's is that of a merge commit.
+      pending_entry_.unmerged = mode_ != Mode::kTree;
     }
 
     buffers_.Push<std::string>(line);
@@ -491,6 +498,7 @@ void GitDiff::OnKilled() {
   pending_entry_.path.clear();
   pending_entry_.old_path.clear();
   pending_entry_.start_line = 0;
+  pending_entry_.unmerged = false;
   has_pending_entry_ = false;
   last_line_empty_ = false;
 }
