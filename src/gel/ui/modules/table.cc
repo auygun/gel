@@ -123,6 +123,11 @@ bool Table::Update(ImVec2 size,
     // every row lands on the same pixel offset.
     row_height_ = std::ceil(ImGui::GetTextLineHeight() + 2.0f);
     ctx.height = row_height_;
+    // Leave room below the last row. The child's border clips the bottom pixel
+    // of the table's scrolling window, and cells may draw a little past their
+    // row (the commit history's labels do), which scrolled to the bottom would
+    // otherwise be cut off.
+    float bottom_margin = std::ceil(row_height_ * 0.2f);
     // Give the table's scrolling window an exact content height. Measured by
     // ImGui, it comes from float screen positions that lose precision past
     // 2^24 pixels and depend on the scroll offset, so with huge row counts it
@@ -133,7 +138,8 @@ bool Table::Update(ImVec2 size,
     {
       bool extra_row = !status.empty();
       double height = static_cast<double>(row_count_ + (extra_row ? 1 : 0)) *
-                      static_cast<double>(row_height_);
+                          static_cast<double>(row_height_) +
+                      bottom_margin;
       content_height = static_cast<float>(height);
       if (static_cast<double>(content_height) < height)
         content_height = std::nextafter(content_height, FLT_MAX);
