@@ -748,6 +748,8 @@ void ApplyStyle(Style style, Layout layout, bool os_dark_mode) {
           IM_COL32(64, 200, 174, 51),   // current_content_bg
           IM_COL32(64, 166, 255, 128),  // incoming_header_bg
           IM_COL32(64, 166, 255, 51),   // incoming_content_bg
+          IM_COL32(96, 96, 96, 102),    // base_header_bg
+          IM_COL32(96, 96, 96, 41),     // base_content_bg
       };
       break;
     case Style::kLight:
@@ -778,6 +780,8 @@ void ApplyStyle(Style style, Layout layout, bool os_dark_mode) {
           IM_COL32(64, 200, 174, 51),    // current_content_bg
           IM_COL32(64, 166, 255, 128),   // incoming_header_bg
           IM_COL32(64, 166, 255, 51),    // incoming_content_bg
+          IM_COL32(96, 96, 96, 102),     // base_header_bg
+          IM_COL32(96, 96, 96, 41),      // base_content_bg
       };
       break;
     case Style::kCatppuccinMocha:
@@ -810,6 +814,8 @@ void ApplyStyle(Style style, Layout layout, bool os_dark_mode) {
           IM_COL32(64, 200, 174, 51),    // current_content_bg
           IM_COL32(64, 166, 255, 128),   // incoming_header_bg
           IM_COL32(64, 166, 255, 51),    // incoming_content_bg
+          IM_COL32(96, 96, 96, 102),     // base_header_bg
+          IM_COL32(96, 96, 96, 41),      // base_content_bg
       };
       break;
     case Style::kCatppuccinLatte:
@@ -842,6 +848,8 @@ void ApplyStyle(Style style, Layout layout, bool os_dark_mode) {
           IM_COL32(64, 200, 174, 51),    // current_content_bg
           IM_COL32(64, 166, 255, 128),   // incoming_header_bg
           IM_COL32(64, 166, 255, 51),    // incoming_content_bg
+          IM_COL32(96, 96, 96, 102),     // base_header_bg
+          IM_COL32(96, 96, 96, 41),      // base_content_bg
       };
       break;
     case Style::kCatppuccinFrappe:
@@ -874,6 +882,8 @@ void ApplyStyle(Style style, Layout layout, bool os_dark_mode) {
           IM_COL32(64, 200, 174, 51),    // current_content_bg
           IM_COL32(64, 166, 255, 128),   // incoming_header_bg
           IM_COL32(64, 166, 255, 51),    // incoming_content_bg
+          IM_COL32(96, 96, 96, 102),     // base_header_bg
+          IM_COL32(96, 96, 96, 41),      // base_content_bg
       };
       break;
     case Style::kCatppuccinMacchiato:
@@ -906,6 +916,8 @@ void ApplyStyle(Style style, Layout layout, bool os_dark_mode) {
           IM_COL32(64, 200, 174, 51),    // current_content_bg
           IM_COL32(64, 166, 255, 128),   // incoming_header_bg
           IM_COL32(64, 166, 255, 51),    // incoming_content_bg
+          IM_COL32(96, 96, 96, 102),     // base_header_bg
+          IM_COL32(96, 96, 96, 41),      // base_content_bg
       };
       break;
     case Style::kRedLightDistrict:
@@ -936,6 +948,8 @@ void ApplyStyle(Style style, Layout layout, bool os_dark_mode) {
           IM_COL32(64, 200, 174, 51),   // current_content_bg
           IM_COL32(64, 166, 255, 128),  // incoming_header_bg
           IM_COL32(64, 166, 255, 51),   // incoming_content_bg
+          IM_COL32(96, 96, 96, 102),    // base_header_bg
+          IM_COL32(96, 96, 96, 41),     // base_content_bg
       };
       break;
     case Style::kSystem:

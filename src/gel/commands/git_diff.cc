@@ -371,6 +371,8 @@ void GitDiff::OnOutput(std::string line) {
   if (current_hunk_at_count_ > 2) {
     if (line.starts_with("++<<<<<<<"))
       buffers_.Push<ConflictTransition>({static_cast<int>(line_count_), 1});
+    else if (line.starts_with("++|||||||"))
+      buffers_.Push<ConflictTransition>({static_cast<int>(line_count_), 3});
     else if (line.starts_with("++======="))
       buffers_.Push<ConflictTransition>({static_cast<int>(line_count_), 2});
     else if (line.starts_with("++>>>>>>>"))

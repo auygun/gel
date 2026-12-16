@@ -41,9 +41,12 @@ struct SyntaxPalette {
   uint32_t search_match_bg;      // Background for search matches.
   uint32_t search_current_bg;    // Background for the current search match.
   uint32_t current_header_bg;    // Conflict: <<<<<<< marker line.
-  uint32_t current_content_bg;   // Conflict: lines between <<<<<<< and =======.
+  uint32_t current_content_bg;   // Conflict: lines between <<<<<<< and |||||||
+                                 // (or ======= without a base section).
   uint32_t incoming_header_bg;   // Conflict: >>>>>>> marker line.
   uint32_t incoming_content_bg;  // Conflict: lines between ======= and >>>>>>>.
+  uint32_t base_header_bg;       // Conflict: ||||||| marker line (diff3).
+  uint32_t base_content_bg;      // Conflict: lines between ||||||| and =======.
 };
 
 // Color IDs stored in ColoredLine segments and resolved to real ABGR colors at

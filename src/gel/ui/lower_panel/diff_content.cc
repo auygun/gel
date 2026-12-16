@@ -50,6 +50,10 @@ bool IsConflictStart(const std::string& line) {
   return line.starts_with("++<<<<<<<");
 }
 
+bool IsConflictBase(const std::string& line) {
+  return line.starts_with("++|||||||");
+}
+
 bool IsConflictSeparator(const std::string& line) {
   return line.starts_with("++=======");
 }
@@ -59,8 +63,8 @@ bool IsConflictEnd(const std::string& line) {
 }
 
 bool IsConflictMarker(const std::string& line) {
-  return IsConflictStart(line) || IsConflictSeparator(line) ||
-         IsConflictEnd(line);
+  return IsConflictStart(line) || IsConflictBase(line) ||
+         IsConflictSeparator(line) || IsConflictEnd(line);
 }
 
 enum class LinkType { kUrl, kCommit };
@@ -628,10 +632,14 @@ void DiffContent::DrawLineBackground(int line_index,
       ImU32 bg;
       if (IsConflictStart(line))
         bg = sp.current_header_bg;
+      else if (IsConflictBase(line))
+        bg = sp.base_header_bg;
       else if (IsConflictEnd(line))
         bg = sp.incoming_header_bg;
       else if (zone == 1)
         bg = sp.current_content_bg;
+      else if (zone == 3)
+        bg = sp.base_content_bg;
       else
         bg = sp.incoming_content_bg;
       draw_list->AddRectFilled(

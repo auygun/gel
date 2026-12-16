@@ -19,7 +19,8 @@
 class GitRepo;
 
 // Conflict zone transition. Sorted by line index. The zone field gives the
-// conflict state from that line onward: 0 = none, 1 = current, 2 = incoming.
+// conflict state from that line onward: 0 = none, 1 = current, 2 = incoming,
+// 3 = base (the common ancestor section of diff3 and zdiff3 style markers).
 struct ConflictTransition {
   int line = 0;
   int zone = 0;
