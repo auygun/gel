@@ -34,6 +34,21 @@ float ScrollByRows(float scroll_y,
                  static_cast<double>(max_scroll)));
 }
 
+// The exact scroll position |scroll_y| stands for. ImGui keeps it in a float,
+// which can't hold every row boundary past 2^24 pixels: past 2^25, floats are 4
+// apart, so with 18 pixel rows every other boundary falls between two, and the
+// scroll lands on the nearest float instead. That is the row boundary it is the
+// nearest float to, or |scroll_y| itself when it is off a boundary (e.g. at the
+// bottom, or while the scrollbar is dragged).
+double ExactScrollY(float scroll_y, float row_height) {
+  double boundary = std::round(static_cast<double>(scroll_y) /
+                               static_cast<double>(row_height)) *
+                    static_cast<double>(row_height);
+  return static_cast<float>(boundary) == scroll_y
+             ? boundary
+             : static_cast<double>(scroll_y);
+}
+
 // Which side of the grab of |window|'s vertical scrollbar the mouse is on, laid
 // out as ImGui::ScrollbarEx() does: -1 above, 1 below, 0 on the grab, off the
 // scrollbar or when the scrollbar can't be used. The grab is placed where a
@@ -193,13 +208,13 @@ bool Table::Update(ImVec2 size,
 
       // Scroll a row asked for with CenterOnRow() to the middle of the view.
       if (center_row_ >= 0) {
-        float row_top = center_row_ * row_height_;
-        float scroll_y = ImGui::GetScrollY();
+        double row_top = static_cast<double>(center_row_) * row_height_;
+        double scroll_y = ExactScrollY(ImGui::GetScrollY(), row_height_);
         float window_h = ImGui::GetWindowHeight();
         if (row_top < scroll_y || row_top + row_height_ > scroll_y + window_h) {
-          float target =
-              std::max(0.0f, row_top - (window_h - row_height_) * 0.5f);
-          ImGui::SetScrollY(target);
+          double target =
+              std::max(0.0, row_top - (window_h - row_height_) * 0.5);
+          ImGui::SetScrollY(static_cast<float>(target));
         }
         center_row_ = -1;
       }
@@ -244,10 +259,22 @@ bool Table::Update(ImVec2 size,
       if (scrolling_to_row && prev_selected_row >= 0)
         highlight_row = prev_selected_row;
 
-      first_visible_row_ = static_cast<int>(ImGui::GetScrollY() / row_height_);
+      float scroll_y = ImGui::GetScrollY();
+      double exact_scroll_y = ExactScrollY(scroll_y, row_height_);
+      first_visible_row_ = static_cast<int>(exact_scroll_y / row_height_);
       last_visible_row_ =
           first_visible_row_ +
           static_cast<int>(ImGui::GetWindowHeight() / row_height_) + 1;
+
+      // The window lays out its content from the float scroll position, so
+      // when that misses the row boundary (see ExactScrollY()) the rows land
+      // a few pixels off it, back and forth as the list scrolls row by row.
+      // The clipper places the rows with the precision the window's cursor
+      // lost added back. Add the scroll position's loss to it too.
+      float cursor_lossyness = inner_window->DC.CursorStartPosLossyness.y;
+      inner_window->DC.CursorStartPosLossyness.y =
+          static_cast<float>(static_cast<double>(cursor_lossyness) +
+                             (static_cast<double>(scroll_y) - exact_scroll_y));
 
       ImGuiListClipper clipper;
       clipper.Begin(row_count_, row_height_);
@@ -281,6 +308,7 @@ bool Table::Update(ImVec2 size,
         ImGui::TextUnformatted(status.data(), status.data() + status.size());
         ImGui::PopStyleColor();
       }
+      inner_window->DC.CursorStartPosLossyness.y = cursor_lossyness;
 
       // Track current column stretch weights after layout is computed.
       if (column_weights_) {
@@ -448,8 +476,8 @@ void Table::UpdateDragAutoscroll() {
   float rows = std::trunc(autoscroll_remainder_ / row_height_);
   if (rows != 0.0f) {
     autoscroll_remainder_ -= rows * row_height_;
-    float target = ImGui::GetScrollY() + rows * row_height_;
-    ImGui::SetScrollY(std::clamp(target, 0.0f, ImGui::GetScrollMaxY()));
+    ImGui::SetScrollY(ScrollByRows(ImGui::GetScrollY(), ImGui::GetScrollMaxY(),
+                                   row_height_, rows));
   }
 }
 
@@ -530,7 +558,7 @@ void Table::HandleKeyboard() {
 }
 
 bool Table::ApplyScrollToRow() {
-  float scroll_y = ImGui::GetScrollY();
+  double scroll_y = ExactScrollY(ImGui::GetScrollY(), row_height_);
   float window_h = ImGui::GetWindowHeight();
   // Keep a row of context visible beyond the selected one, as gitk does, so
   // the next row is in view before moving onto it. Drop it when the view is
@@ -543,18 +571,17 @@ bool Table::ApplyScrollToRow() {
   // How far down the view must reach.
   double bottom = static_cast<double>(scroll_to_row_ + 1) * row_height_ +
                   (context_below ? 0.5 * row_height_ : 0.0);
-  float target = first_row * row_height_;
+  double target = static_cast<double>(first_row) * row_height_;
   if (target < scroll_y) {
-    ImGui::SetScrollY(target);
+    ImGui::SetScrollY(static_cast<float>(target));
     return true;
   }
-  if (bottom - (static_cast<double>(scroll_y) + window_h) <=
-      1e-4 * row_height_) {
+  if (bottom - (scroll_y + window_h) <= 1e-4 * row_height_) {
     scroll_to_row_ = -1;
     return false;
   }
   float max_scroll = ImGui::GetScrollMaxY();
-  if (scroll_y >= max_scroll) {
+  if (ImGui::GetScrollY() >= max_scroll) {
     scroll_to_row_ = -1;  // Already at bottom, can't go further.
     return false;
   }
