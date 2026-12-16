@@ -275,7 +275,8 @@ Right-click a commit:
   working tree, **Mixed** keeps the working tree, **Hard** discards both.
 - **Copy commit subject**.
 - **Create tag** / **Create branch** -- Type a name and press **Enter**. If
-  the name exists, Gel shows git's error and offers to force it.
+  the name exists, Gel shows git's error and offers to force it. An annotated
+  tag moved this way, or by dragging its label, keeps its message.
 
 A cherry-pick, revert or rebase that stops on conflicts continues in the
 [console](#console).

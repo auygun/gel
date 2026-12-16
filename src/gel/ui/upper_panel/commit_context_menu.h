@@ -19,6 +19,13 @@ using ConfirmFn = std::function<void(std::string_view title,
                                      std::string message,
                                      std::function<void()> on_confirm)>;
 
+// Runs "git tag -f <name> <commit>", which moves tag |name| to |commit| or
+// creates it there. An annotated tag stays annotated and keeps its message.
+void ForceTag(GitCmdRunner& runner,
+              const RefDecorations& ref_decorations,
+              const std::string& name,
+              const std::string& commit);
+
 // Renders the standard set of tag context menu items (checkout, reset, push,
 // copy, open in new window, create, delete). Used by both single and collapsed
 // tag menus.

@@ -13,9 +13,11 @@ namespace {
 
 // Runs "git <kind> <name> <start>", where |kind| is "tag" or "branch" and
 // <name> is the text in |buf|. If it fails (e.g. the ref already exists),
-// git's error is shown with an offer to force create the ref with "-f".
-// Once the command has started, the input is cleared and the popup closes.
+// git's error is shown with an offer to force create the ref with "-f",
+// which keeps an existing annotated tag annotated (see ForceTag()). Once the
+// command has started, the input is cleared and the popup closes.
 void CreateRef(GitCmdRunner& runner,
+               const RefDecorations& ref_decorations,
                const ConfirmFn& confirm,
                const std::string& kind,
                char* buf,
@@ -23,14 +25,20 @@ void CreateRef(GitCmdRunner& runner,
   if (buf[0] == '\0')
     return;
   std::string name = buf;
-  auto on_failure = [&runner, confirm, kind, name,
+  auto on_failure = [&runner, &ref_decorations, confirm, kind, name,
                      start](const std::string& error) {
     std::string msg = error.empty() ? "Command failed." : error;
-    msg +=
-        "\n\nForce create " + kind + " '" + name + "' (git " + kind + " -f)?";
-    confirm(kind + " failed", std::move(msg), [&runner, kind, name, start] {
-      runner.Run({kind, "-f", name, start}, RefreshScope::kRefs);
-    });
+    msg += "\n\nForce create " + kind + " '" + name + "' (git " + kind + " -f";
+    if (kind == "tag" && ref_decorations.IsAnnotatedTag(name))
+      msg += " -a, keeping its message";
+    msg += ")?";
+    confirm(kind + " failed", std::move(msg),
+            [&runner, &ref_decorations, kind, name, start] {
+              if (kind == "tag")
+                ForceTag(runner, ref_decorations, name, start);
+              else
+                runner.Run({kind, "-f", name, start}, RefreshScope::kRefs);
+            });
     return true;
   };
   if (!runner.Run({kind, name, start}, RefreshScope::kRefs,
@@ -146,21 +154,25 @@ bool CommitContextMenu::RenderCommitMenu(const std::string& commit,
     if (ImGui::InputTextWithHint("##create_tag", "New tag name",
                                  tag_create_input_, sizeof(tag_create_input_),
                                  ImGuiInputTextFlags_EnterReturnsTrue)) {
-      CreateRef(runner_, confirm_, "tag", tag_create_input_, commit);
+      CreateRef(runner_, ref_decorations_, confirm_, "tag", tag_create_input_,
+                commit);
     }
     ImGui::SameLine();
     if (ImGui::Button("Create tag"))
-      CreateRef(runner_, confirm_, "tag", tag_create_input_, commit);
+      CreateRef(runner_, ref_decorations_, confirm_, "tag", tag_create_input_,
+                commit);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
     if (ImGui::InputTextWithHint("##create_branch", "New branch name",
                                  branch_create_input_,
                                  sizeof(branch_create_input_),
                                  ImGuiInputTextFlags_EnterReturnsTrue)) {
-      CreateRef(runner_, confirm_, "branch", branch_create_input_, commit);
+      CreateRef(runner_, ref_decorations_, confirm_, "branch",
+                branch_create_input_, commit);
     }
     ImGui::SameLine();
     if (ImGui::Button("Create branch"))
-      CreateRef(runner_, confirm_, "branch", branch_create_input_, commit);
+      CreateRef(runner_, ref_decorations_, confirm_, "branch",
+                branch_create_input_, commit);
     ImGui::EndDisabled();
     // Close child submenus when the mouse is in the input/button area
     // so they don't block hover and click on the controls.
@@ -176,6 +188,23 @@ bool CommitContextMenu::RenderCommitMenu(const std::string& commit,
   }
   ImGui::PopStyleVar(2);
   return open;
+}
+
+void ForceTag(GitCmdRunner& runner,
+              const RefDecorations& ref_decorations,
+              const std::string& name,
+              const std::string& commit) {
+  if (ref_decorations.IsAnnotatedTag(name)) {
+    // Replacing an annotated tag, git fills in the editor with the old tag's
+    // message (without its signature, which signed the old commit), and the
+    // ":" editor takes it as is. So the tag keeps its message, rather than
+    // becoming a lightweight tag. "verbatim" keeps lines starting with "#".
+    // The tagger and date become the current ones.
+    runner.Run({"tag", "-f", "-a", "--cleanup=verbatim", name, commit},
+               RefreshScope::kRefs, {}, {{"GIT_EDITOR", ":"}});
+  } else {
+    runner.Run({"tag", "-f", name, commit}, RefreshScope::kRefs);
+  }
 }
 
 void RenderTagMenuItems(
@@ -238,11 +267,11 @@ void RenderTagMenuItems(
   if (ImGui::InputTextWithHint("##create_tag", "New tag name", create_buf,
                                create_buf_size,
                                ImGuiInputTextFlags_EnterReturnsTrue)) {
-    CreateRef(runner, confirm, "tag", create_buf, commit);
+    CreateRef(runner, ref_decorations, confirm, "tag", create_buf, commit);
   }
   ImGui::SameLine();
   if (ImGui::Button("Create tag"))
-    CreateRef(runner, confirm, "tag", create_buf, commit);
+    CreateRef(runner, ref_decorations, confirm, "tag", create_buf, commit);
   ImGui::EndDisabled();
   {
     int level = g.BeginPopupStack.Size;
@@ -405,11 +434,11 @@ void RenderBranchMenuItemsImpl(
   if (ImGui::InputTextWithHint("##create_branch", "New branch name", create_buf,
                                create_buf_size,
                                ImGuiInputTextFlags_EnterReturnsTrue)) {
-    CreateRef(runner, confirm, "branch", create_buf, rev);
+    CreateRef(runner, ref_decorations, confirm, "branch", create_buf, rev);
   }
   ImGui::SameLine();
   if (ImGui::Button("Create branch"))
-    CreateRef(runner, confirm, "branch", create_buf, rev);
+    CreateRef(runner, ref_decorations, confirm, "branch", create_buf, rev);
   ImGui::EndDisabled();
   // Close child submenus when the mouse is in the input/button area
   // so they don't block hover and click on the controls.
