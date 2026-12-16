@@ -370,10 +370,16 @@ LabelInteraction RenderBranchLabels(
         render_label(truncated, LabelKind::kTag, &tags[0],
                      ref_decorations.IsAnnotatedTag(tags[0]));
       }
-      if (ctx_args)
+      // A single tag's menu has its items right away, not in a submenu.
+      if (ctx_args && tags.size() > 1) {
         ctx_args->menu.RenderCollapsedTagMenu(tags, ctx_args->commit,
                                               ctx_args->window_padding,
                                               ctx_args->item_spacing);
+      } else if (ctx_args) {
+        ctx_args->menu.RenderTagMenu(0, tags[0], ctx_args->commit,
+                                     ctx_args->window_padding,
+                                     ctx_args->item_spacing);
+      }
       if (tooltip_args)
         TagTooltip(*tooltip_args, tags, true);
     } else {
