@@ -26,8 +26,13 @@ class DirectoryBrowser {
   void Update(bool window_focused);
   bool IsOpen() const { return open_; }
 
+  // Shows |message| under the tree while |path| stays selected, e.g. why the
+  // delegate couldn't open it.
+  void ShowError(std::filesystem::path path, std::string message);
+
  private:
   enum class SortOrder { kGitFirst, kName };
+  enum class Action { kNone, kOpen, kCreateRepository };
 
   struct DirNode {
     std::string name;
@@ -65,6 +70,14 @@ class DirectoryBrowser {
   char rename_input_[256] = {};
   bool rename_focus_ = false;
 
+  // An action the user picked this frame. The delegate is called once the
+  // browser is done with the tree, which the delegate may reset (Open()).
+  Action pending_action_ = Action::kNone;
+  std::filesystem::path pending_path_;
+
+  std::filesystem::path error_path_;
+  std::string error_;
+
   void LoadChildren(DirNode& node);
   void SortChildren(DirNode& node);
   void ResortAll(DirNode& node);
@@ -78,6 +91,8 @@ class DirectoryBrowser {
   void FlattenNode(DirNode& node, int depth);
   void RenderTree();
   void RenderSortButtons();
+  void RequestAction(Action action);
+  void DispatchPendingAction();
 };
 
 #endif  // GEL_UI_DIRECTORY_BROWSER_H

@@ -1095,7 +1095,14 @@ void MainWindow::OnSearchTouchingPaths(const std::vector<std::string>& paths) {
 // -- DirectoryBrowser::Delegate -----------------------------------------------
 
 void MainWindow::OnDirectorySelected(const std::filesystem::path& path) {
-  std::filesystem::current_path(path);
+  // It may not be enterable, or be gone since it was listed (e.g. a network
+  // mount going away).
+  std::error_code ec;
+  std::filesystem::current_path(path, ec);
+  if (ec) {
+    directory_browser_.ShowError(path, "Can't open: " + ec.message());
+    return;
+  }
   git_repo_.Init([this](bool found) {
     UpdateWindowTitle();
     if (found) {
@@ -1110,7 +1117,14 @@ void MainWindow::OnDirectorySelected(const std::filesystem::path& path) {
 }
 
 void MainWindow::OnCreateRepository(const std::filesystem::path& path) {
-  std::filesystem::current_path(path);
+  // See OnDirectorySelected(). A directory without execute permission, such
+  // as another user's home, is listed and offered for a new repository.
+  std::error_code ec;
+  std::filesystem::current_path(path, ec);
+  if (ec) {
+    directory_browser_.ShowError(path, "Can't open: " + ec.message());
+    return;
+  }
   Exec proc;
   if (!proc.Start({"git", "init"}))
     return;

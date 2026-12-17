@@ -8,8 +8,10 @@
 #include <cctype>
 #include <cstdio>
 #include <functional>
+#include <utility>
 
 #include "gel/ui/icons.h"
+#include "gel/ui/style.h"
 #include "gel/ui/utils.h"
 #include "third_party/imgui/imgui/imgui.h"
 
@@ -22,6 +24,8 @@ void DirectoryBrowser::Open() {
 
   scroll_to_row_ = -1;
   path_input_[0] = '\0';
+  pending_action_ = Action::kNone;
+  error_.clear();
 
 #if defined(OS_WIN)
   root_.name = "My Computer";
@@ -47,11 +51,39 @@ void DirectoryBrowser::Open() {
   LoadChildren(root_);
 #endif
 
-  ExpandToPath(std::filesystem::current_path());
+  // The current directory may be gone. Nothing is selected then.
+  std::error_code ec;
+  auto cwd = std::filesystem::current_path(ec);
+  if (!ec)
+    ExpandToPath(cwd);
   FlattenTree();
 
   open_ = true;
   show_ = true;
+}
+
+void DirectoryBrowser::ShowError(std::filesystem::path path,
+                                 std::string message) {
+  error_path_ = std::move(path);
+  error_ = std::move(message);
+}
+
+void DirectoryBrowser::RequestAction(Action action) {
+  pending_action_ = action;
+  pending_path_ = selected_->full_path;
+}
+
+void DirectoryBrowser::DispatchPendingAction() {
+  Action action = std::exchange(pending_action_, Action::kNone);
+  if (action == Action::kNone)
+    return;
+  // A copy: the delegate may reset the tree the selected path is in.
+  std::filesystem::path path = std::move(pending_path_);
+  error_.clear();
+  if (action == Action::kOpen)
+    delegate_.OnDirectorySelected(path);
+  else
+    delegate_.OnCreateRepository(path);
 }
 
 void DirectoryBrowser::Close() {
@@ -543,7 +575,7 @@ void DirectoryBrowser::RenderTree() {
     FlattenTree();
 
   if (action_triggered && selected_ && selected_->is_git_root)
-    delegate_.OnDirectorySelected(selected_->full_path);
+    RequestAction(Action::kOpen);
 }
 
 void DirectoryBrowser::Update(bool window_focused) {
@@ -603,10 +635,20 @@ void DirectoryBrowser::Update(bool window_focused) {
     }
 
     // Tree view.
+    bool show_error =
+        !error_.empty() && selected_ && selected_->full_path == error_path_;
     float reserved = ImGui::GetFrameHeightWithSpacing() * 2;
+    if (show_error)
+      reserved += ImGui::GetTextLineHeightWithSpacing();
     ImGui::BeginChild("##dir_tree", ImVec2(0, -reserved));
     RenderTree();
     ImGui::EndChild();
+
+    if (show_error) {
+      ImGui::PushStyleColor(ImGuiCol_Text, ResolveColor(ColorId::kRed));
+      ImGui::TextUnformatted(error_.c_str());
+      ImGui::PopStyleColor();
+    }
 
     if (focus_after_tree_) {
       ImGui::SetKeyboardFocusHere();
@@ -616,13 +658,11 @@ void DirectoryBrowser::Update(bool window_focused) {
     // Action buttons.
     if (selected_) {
       if (selected_->is_git_root) {
-        if (ImGui::Button("Open", ImVec2(150, 0))) {
-          delegate_.OnDirectorySelected(selected_->full_path);
-        }
+        if (ImGui::Button("Open", ImVec2(150, 0)))
+          RequestAction(Action::kOpen);
       } else {
-        if (ImGui::Button("Create Repository", ImVec2(150, 0))) {
-          delegate_.OnCreateRepository(selected_->full_path);
-        }
+        if (ImGui::Button("Create Repository", ImVec2(150, 0)))
+          RequestAction(Action::kCreateRepository);
       }
       ImGui::SameLine();
       if (ImGui::Button("New Folder", ImVec2(150, 0))) {
@@ -641,6 +681,10 @@ void DirectoryBrowser::Update(bool window_focused) {
           ImGui::EndDisabled();
       }
     }
+
+    // Last, inside the popup: the delegate may close it, and may reset the
+    // tree drawn above.
+    DispatchPendingAction();
 
     ImGui::EndPopup();
   }
