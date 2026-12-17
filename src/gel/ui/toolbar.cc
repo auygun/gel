@@ -522,6 +522,12 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
                              ImGuiInputFlags_LockThisFrame);
           ImGui::CloseCurrentPopup();
         }
+        if (local_branches_.empty()) {
+          // In a repository without a commit yet, HEAD names a branch that
+          // doesn't exist. Show a placeholder so the popup isn't an empty
+          // rectangle.
+          ImGui::TextDisabled("No branches");
+        }
         for (auto& branch : local_branches_) {
           bool is_current = (branch == head_label_);
           if (ImGui::BeginMenu(branch.c_str())) {
