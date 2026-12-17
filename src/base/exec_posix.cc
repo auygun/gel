@@ -180,12 +180,12 @@ bool Exec::Poll() {
 
   if (out_pipe_) {
     fd[fds].fd = out_pipe_[Pipe::kRead];
-    fd[fds].events = POLL_IN;
+    fd[fds].events = POLLIN;
     ++fds;
   }
   if (err_pipe_) {
     fd[fds].fd = err_pipe_[Pipe::kRead];
-    fd[fds].events = POLL_IN;
+    fd[fds].events = POLLIN;
     ++fds;
   }
   if (fds > 0 && poll(fd, fds, 1) < 0) {
