@@ -175,22 +175,23 @@ void Git::WorkerMain() {
         // Kill or detach the current process. One that has exited but whose
         // output isn't drained yet is still detached or killed, so that
         // detached() or OnKilled() reports it in place of OnFinished().
-        if (detach && curent_proc_.GetStatus() != Exec::Status::UNINITIALIZED) {
-          DLOG(0) << "Detached - pid: " << curent_proc_.pid();
-          curent_proc_.Detach();
-          curent_proc_ = {};
+        if (detach &&
+            current_proc_.GetStatus() != Exec::Status::UNINITIALIZED) {
+          DLOG(0) << "Detached - pid: " << current_proc_.pid();
+          current_proc_.Detach();
+          current_proc_ = {};
           detached_.store(true, std::memory_order_relaxed);
-        } else if (curent_proc_.GetStatus() != Exec::Status::UNINITIALIZED) {
-          if (curent_proc_.GetStatus() == Exec::Status::RUNNING) {
-            curent_proc_.Kill();
-            DLOG(0) << "Killed - pid: " << curent_proc_.pid();
+        } else if (current_proc_.GetStatus() != Exec::Status::UNINITIALIZED) {
+          if (current_proc_.GetStatus() == Exec::Status::RUNNING) {
+            current_proc_.Kill();
+            DLOG(0) << "Killed - pid: " << current_proc_.pid();
           }
           any_killed = true;
-          death_row_.push_back({std::move(curent_proc_), {}});
+          death_row_.push_back({std::move(current_proc_), {}});
         }
 
         // Take the latest process as the new current process.
-        curent_proc_ = std::move(*procs.begin());
+        current_proc_ = std::move(*procs.begin());
         procs.pop_front();
 
         // Kill any older processes and move them to death_row_.
@@ -206,7 +207,7 @@ void Git::WorkerMain() {
 
         if (any_killed)
           OnKilled();
-        if (curent_proc_.GetStatus() == Exec::Status::RUNNING) {
+        if (current_proc_.GetStatus() == Exec::Status::RUNNING) {
           current_stdin_ = std::move(stdin_data);
           run_id_ = run_id;
           stdin_offset_ = 0;
@@ -218,7 +219,7 @@ void Git::WorkerMain() {
           if (show_in_toolbar_)
             BusyTracker::Get().Set(this, std::move(label));
           OnStarted();
-          DLOG(0) << "Started - pid: " << curent_proc_.pid();
+          DLOG(0) << "Started - pid: " << current_proc_.pid();
         } else {
           // Killed or detached with nothing new to run. A killed process
           // stays listed until it has exited (see below).
@@ -235,10 +236,10 @@ void Git::WorkerMain() {
       }
 
       // Poll the current process and clear it when terminated.
-      if (curent_proc_.GetStatus() != Exec::Status::UNINITIALIZED &&
-          !Poll(curent_proc_)) {
-        DLOG(0) << "Terminated - pid: " << curent_proc_.pid();
-        curent_proc_ = {};
+      if (current_proc_.GetStatus() != Exec::Status::UNINITIALIZED &&
+          !Poll(current_proc_)) {
+        DLOG(0) << "Terminated - pid: " << current_proc_.pid();
+        current_proc_ = {};
         if (show_in_toolbar_ && death_row_.empty())
           BusyTracker::Get().Clear(this);
       }
@@ -263,7 +264,7 @@ void Git::WorkerMain() {
           it = death_row_.erase(it);
         }
       }
-    } while (curent_proc_.GetStatus() != Exec::Status::UNINITIALIZED ||
+    } while (current_proc_.GetStatus() != Exec::Status::UNINITIALIZED ||
              !death_row_.empty());
     busy_.store(false, std::memory_order_relaxed);
     // Listed until the killed processes have exited too, as the main thread
@@ -282,7 +283,7 @@ bool Git::Poll(Exec& proc) {
   bool more = proc.Poll();
 
   // Write pending stdin data to the current process.
-  if (stdin_open_ && proc.pid() == curent_proc_.pid()) {
+  if (stdin_open_ && proc.pid() == current_proc_.pid()) {
     if (stdin_offset_ < current_stdin_.size()) {
       auto written = proc.Write({current_stdin_.data() + stdin_offset_,
                                  current_stdin_.size() - stdin_offset_});
@@ -307,7 +308,7 @@ bool Git::Poll(Exec& proc) {
   std::string err_chunk;
   err_chunk.swap(proc.GetErr());
 
-  if (proc.pid() == curent_proc_.pid()) {
+  if (proc.pid() == current_proc_.pid()) {
     SplitLines(out_splitter_, out_chunk, more, false,
                [this](std::string line, bool) { OnOutput(std::move(line)); });
     SplitLines(err_splitter_, err_chunk, more, true,
@@ -319,10 +320,10 @@ bool Git::Poll(Exec& proc) {
                });
   }
 
-  if (!more && proc.pid() == curent_proc_.pid()) {
-    DLOG(0) << "Finished -  pid: " << curent_proc_.pid()
-            << ", status: " << static_cast<int>(curent_proc_.GetStatus())
-            << ", result: " << curent_proc_.GetResult();
+  if (!more && proc.pid() == current_proc_.pid()) {
+    DLOG(0) << "Finished -  pid: " << current_proc_.pid()
+            << ", status: " << static_cast<int>(current_proc_.GetStatus())
+            << ", result: " << current_proc_.GetResult();
     OnFinished(proc.GetStatus(), proc.GetResult());
   }
 

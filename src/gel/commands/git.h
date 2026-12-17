@@ -108,7 +108,7 @@ class Git {
   Exec::Environment env_;
   bool terminal_stderr_ = false;
 
-  Exec curent_proc_;
+  Exec current_proc_;
 
   struct KilledProc {
     Exec proc;
