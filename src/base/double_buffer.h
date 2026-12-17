@@ -51,6 +51,10 @@ struct Slot {
 // the main thread. [0] is read by the main thread, [1] is written by the
 // worker. On each frame, Merge() locks and moves [1] into [0].
 //
+// The span data() returns points into [0]'s storage, which Merge() can
+// reallocate when it grows [0], leaving an earlier span dangling. Take the
+// span afresh after each Merge() rather than holding one across it.
+//
 // Backing storage is never deallocated and elements are never destroyed on
 // clear. Instead, a logical size tracks the active range. Old elements beyond
 // the logical size keep their allocations and are overwritten (via move-assign)
