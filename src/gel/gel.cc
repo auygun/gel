@@ -493,10 +493,6 @@ void Gel::OnWindowCreated() {
     renderer_->Initialize(platform_);
 }
 
-void Gel::OnWindowDestroyed() {
-  renderer_->Shutdown();
-}
-
 void Gel::OnFramebufferResized(int width, int height) {
   main_window_.SetCSDInteractive(false);
   if (renderer_ && (width != renderer_->GetFramebufferWidth() ||
