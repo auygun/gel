@@ -27,7 +27,10 @@ class Toolbar {
  public:
   class Delegate : public RepoMenu::Delegate {
    public:
-    virtual void SelectCommitByHash(std::string_view query) = 0;
+    // Selects the first commit whose hash starts with |query|. Returns false
+    // if there is no such commit, so the caller can give feedback; an empty
+    // |query| also returns false.
+    virtual bool SelectCommitByHash(std::string_view query) = 0;
     virtual int GetTotalRowCount() const = 0;
     virtual int GetSelectedRowIndex() const = 0;
     virtual void OnRefreshRequested() = 0;
@@ -109,6 +112,16 @@ class Toolbar {
   // when (ImGui time).
   static constexpr double kModeFlashSeconds = 1.5;
   double mode_flash_until_ = 0.0;
+  // How long the "no matching commit" flash shows under the commit hash
+  // field, and until when (ImGui time).
+  static constexpr double kCommitInputFlashSeconds = 1.5;
+  double commit_input_flash_until_ = 0.0;
+  // Draws a brief tooltip-like label at |pos| showing |text|, used by the
+  // commit search mode's name flash and the "no matching commit" flash. Also
+  // asks for another frame, so the label stays up until the caller's flash
+  // deadline passes. ImGui renders ImGuiWindowFlags_Tooltip windows over
+  // everything else, without giving them focus or input.
+  void DrawFlashLabel(const char* id, ImVec2 pos, const char* text);
   std::string head_label_;
   bool head_detached_ = false;
   std::vector<std::string> local_branches_;

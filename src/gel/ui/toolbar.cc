@@ -35,6 +35,20 @@ Toolbar::Toolbar(Delegate& delegate,
       settings_(settings),
       repo_menu_(delegate, runner, git_repo, ref_decorations, settings) {}
 
+void Toolbar::DrawFlashLabel(const char* id, ImVec2 pos, const char* text) {
+  ImGui::SetNextWindowPos(pos);
+  ImGui::Begin(
+      id, nullptr,
+      ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_NoInputs |
+          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+          ImGuiWindowFlags_NoSavedSettings |
+          ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+  ImGui::TextUnformatted(text);
+  ImGui::End();
+  // Nothing else may ask for frames while the flash is up.
+  delegate_.OnKeepDrawingRequested();
+}
+
 void Toolbar::Update(const SearchBar::MatchState& search_matches,
                      float search_progress) {
   bool modal_open = ImGui::GetTopMostPopupModal() != nullptr;
@@ -148,6 +162,8 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
   bool input_entered = ImGui::InputText(
       "##commit_input", commit_input_, kCommitInputSize,
       ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+  ImVec2 commit_input_min = ImGui::GetItemRectMin();
+  ImVec2 commit_input_max = ImGui::GetItemRectMax();
   InputTextContextMenu(commit_input_, kCommitInputSize);
   bool commit_input_active = ImGui::IsItemActive();
   ItemTooltip("Commit hash", any_toolbar_hovered, tooltip_suppressed_);
@@ -164,8 +180,16 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
   }
 
   // When the user presses Enter, search for a commit matching the typed hash.
-  if (input_entered)
-    delegate_.SelectCommitByHash(commit_input_);
+  // If there is none, flash that under the field for a moment.
+  if (input_entered && !delegate_.SelectCommitByHash(commit_input_) &&
+      commit_input_[0] != '\0')
+    commit_input_flash_until_ = ImGui::GetTime() + kCommitInputFlashSeconds;
+
+  // The flash, mirroring the search mode's name flash further down.
+  if (ImGui::GetTime() < commit_input_flash_until_)
+    DrawFlashLabel("##commit_input_flash",
+                   ImVec2(commit_input_min.x, commit_input_max.y + 2.0f),
+                   "No matching commit");
 
   ImGui::SameLine();
   char row_buf[64];
@@ -300,20 +324,10 @@ void Toolbar::Update(const SearchBar::MatchState& search_matches,
     // After the shortcut, name the new mode under the button for a moment:
     // the four icons are easy to mix up at a glance.
     if (ImGui::GetTime() < mode_flash_until_ &&
-        !ImGui::IsPopupOpen("##search_mode_menu")) {
-      ImGui::SetNextWindowPos(ImVec2(icon_min.x, icon_max.y + 2.0f));
-      ImGui::Begin("##search_mode_flash", nullptr,
-                   ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_NoInputs |
-                       ImGuiWindowFlags_NoDecoration |
-                       ImGuiWindowFlags_AlwaysAutoResize |
-                       ImGuiWindowFlags_NoSavedSettings |
-                       ImGuiWindowFlags_NoFocusOnAppearing |
-                       ImGuiWindowFlags_NoNav);
-      ImGui::TextUnformatted(GetCommitSearchModeName(search_mode_));
-      ImGui::End();
-      // Nothing else may ask for frames while the name is up.
-      delegate_.OnKeepDrawingRequested();
-    }
+        !ImGui::IsPopupOpen("##search_mode_menu"))
+      DrawFlashLabel("##search_mode_flash",
+                     ImVec2(icon_min.x, icon_max.y + 2.0f),
+                     GetCommitSearchModeName(search_mode_));
 
     ImGui::SetNextWindowPos(ImVec2(icon_min.x, icon_max.y));
     if (ImGui::BeginPopup("##search_mode_menu")) {

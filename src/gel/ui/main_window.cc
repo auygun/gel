@@ -828,9 +828,9 @@ void MainWindow::OnOpenSubmoduleRequested(const std::string& path) {
 
 // -- Toolbar::Delegate --------------------------------------------------------
 
-void MainWindow::SelectCommitByHash(std::string_view query) {
+bool MainWindow::SelectCommitByHash(std::string_view query) {
   if (query.empty())
-    return;
+    return false;
   auto commits = git_log_.GetCommits();
   int synthetic_rows = commit_history_.SyntheticRows();
   for (size_t i = 0; i < commits.size(); i++) {
@@ -838,9 +838,10 @@ void MainWindow::SelectCommitByHash(std::string_view query) {
       int row = static_cast<int>(i) + synthetic_rows;
       commit_history_.SelectCommit(row);
       commit_history_.ScrollToSelected();
-      break;
+      return true;
     }
   }
+  return false;
 }
 
 int MainWindow::GetTotalRowCount() const {

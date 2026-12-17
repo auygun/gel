@@ -243,7 +243,7 @@ class MainWindow final : public CommitHistory::Delegate,
 
   // Toolbar::Delegate implementation (also implements
   // CommitHistory::Delegate's OnKeepDrawingRequested()).
-  void SelectCommitByHash(std::string_view query) final;
+  bool SelectCommitByHash(std::string_view query) final;
   int GetTotalRowCount() const final;
   int GetSelectedRowIndex() const final;
   void OnRefreshRequested() final;
