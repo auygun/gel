@@ -5,6 +5,7 @@
 #include "gel/ui/main_window.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <utility>
@@ -831,10 +832,17 @@ void MainWindow::OnOpenSubmoduleRequested(const std::string& path) {
 bool MainWindow::SelectCommitByHash(std::string_view query) {
   if (query.empty())
     return false;
+  // Git object IDs are case-insensitive and the stored hashes are always
+  // lowercase, so the typed query may be in any mix of upper and lower case.
+  std::string lower_query;
+  lower_query.reserve(query.size());
+  for (char c : query)
+    lower_query +=
+        static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   auto commits = git_log_.GetCommits();
   int synthetic_rows = commit_history_.SyntheticRows();
   for (size_t i = 0; i < commits.size(); i++) {
-    if (commits[i].commit.starts_with(query)) {
+    if (commits[i].commit.starts_with(lower_query)) {
       int row = static_cast<int>(i) + synthetic_rows;
       commit_history_.SelectCommit(row);
       commit_history_.ScrollToSelected();
