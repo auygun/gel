@@ -5,6 +5,7 @@
 #include "gel/ui/git_cmd_runner.h"
 
 #include <algorithm>
+#include <system_error>
 #include <utility>
 
 #include "gel/git_repo.h"
@@ -284,8 +285,12 @@ void GitCmdRunner::Update() {
               return !line.is_error &&
                      line.text.find("nothing to commit") != std::string::npos;
             });
-        if (resolved_externally)
-          std::filesystem::remove(git_repo_.git_dir() / "REVERT_HEAD");
+        if (resolved_externally) {
+          // Best-effort cleanup; a failed removal is harmless (the file is
+          // stale) and would otherwise crash the UI thread.
+          std::error_code ec;
+          std::filesystem::remove(git_repo_.git_dir() / "REVERT_HEAD", ec);
+        }
         // The console shows the task's output and its continue/abort
         // controls, unless |on_failure| handled the failure. A revert
         // resolved externally didn't really fail, so it isn't reported.
@@ -408,17 +413,21 @@ void GitCmdRunner::UpdateTaskState() {
   if (git_dir.empty())
     return;
 
-  bool rebase = fs::exists(git_dir / "rebase-merge") ||
-                fs::exists(git_dir / "rebase-apply");
-  bool cherry = fs::exists(git_dir / "CHERRY_PICK_HEAD");
-  bool revert = fs::exists(git_dir / "REVERT_HEAD");
-  bool merge = fs::exists(git_dir / "MERGE_HEAD");
+  // The error_code overloads report errors instead of throwing: a locked
+  // or unreachable .git directory would otherwise crash the UI thread.
+  std::error_code ec;
+  bool rebase = fs::exists(git_dir / "rebase-merge", ec) ||
+                fs::exists(git_dir / "rebase-apply", ec);
+  bool cherry = fs::exists(git_dir / "CHERRY_PICK_HEAD", ec);
+  bool revert = fs::exists(git_dir / "REVERT_HEAD", ec);
+  bool merge = fs::exists(git_dir / "MERGE_HEAD", ec);
   // git commit removes CHERRY_PICK_HEAD but not REVERT_HEAD.
   // Detect stale REVERT_HEAD: if MERGE_MSG was consumed by an external
   // commit, REVERT_HEAD is leftover and should be cleaned up.
-  if (revert && !fs::exists(git_dir / "MERGE_MSG")) {
-    fs::remove(git_dir / "REVERT_HEAD");
-    revert = false;
+  if (revert && !fs::exists(git_dir / "MERGE_MSG", ec)) {
+    fs::remove(git_dir / "REVERT_HEAD", ec);
+    if (!ec)
+      revert = false;
   }
 
   if (cherry)
