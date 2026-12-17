@@ -38,7 +38,10 @@ class Git {
   // independently. The process output is no longer tracked.
   void Detach();
 
-  // Returns true while a command is in progress.
+  // Returns true while a command is in progress. Note: still false in the
+  // window right after RunWithArgs() returns, until the worker thread picks
+  // the process up and arms the flag; track your own flag if you need to
+  // know a run started right away.
   bool busy() const { return busy_.load(std::memory_order_relaxed); }
 
   // Returns true after the process has been detached.
