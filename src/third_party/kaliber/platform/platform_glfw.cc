@@ -471,7 +471,15 @@ void Platform::CreateMainWindow(bool use_opengl, int width, int height) {
       }
     }
     p->has_event_.store(true, std::memory_order_relaxed);
-    p->should_exit_ = true;
+    if (p->observer_) {
+      // Hand the decision to the observer, which can keep the window open
+      // (e.g. to confirm while a task is in progress) by not calling Exit().
+      // Cancel the close here; Exit() re-requests it.
+      glfwSetWindowShouldClose(w, GLFW_FALSE);
+      p->observer_->OnWindowCloseRequested();
+    } else {
+      p->should_exit_ = true;
+    }
   });
 
   device_scale_factor_ = PlatformDetectScaleFactor();

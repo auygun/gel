@@ -96,6 +96,7 @@ class Gel final : public eng::PlatformObserver, public GraphicsDelegate {
 
   // PlatformObserver implementation
   void OnWindowCreated() final;
+  void OnWindowCloseRequested() final;
   void OnFramebufferResized(int width, int height) final;
   void OnRedrawNeeded() final;
   void LostFocus() final;

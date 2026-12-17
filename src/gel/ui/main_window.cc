@@ -618,7 +618,22 @@ void MainWindow::HandleKeyboardShortcuts() {
   }
 
   if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Q))
+    RequestExit();
+}
+
+void MainWindow::RequestExit() {
+  // Exiting while a command runs or a task (rebase, cherry-pick, merge,
+  // revert) is in progress can leave the repository mid-operation, so ask
+  // before going through with it.
+  if (runner_.IsBusy()) {
+    popup_modal_.ShowConfirmation(
+        "Exit?",
+        "A git command is running or a task is in progress. Exiting may "
+        "leave the repository mid-operation. Exit anyway?",
+        [this] { platform_.Exit(); });
+  } else {
     platform_.Exit();
+  }
 }
 
 // -- CommitHistory::Delegate --------------------------------------------------
@@ -1004,7 +1019,7 @@ void MainWindow::OnMaximizeToggleRequested() {
 }
 
 void MainWindow::OnCloseRequested() {
-  platform_.Exit();
+  RequestExit();
 }
 
 void MainWindow::OnMoveRequested() {

@@ -78,6 +78,11 @@ class MainWindow final : public CommitHistory::Delegate,
                  std::string message,
                  bool exit_on_close = false);
 
+  // Exits, but asks first while a command runs or a task is in progress, as
+  // exiting then can leave the repository mid-operation. Used for Ctrl+Q, the
+  // window's own close button, and the native window close.
+  void RequestExit();
+
   // Sets the initial pending style so it is applied on the first frame.
   void SetPendingStyle(Style style, Layout layout, float font_scale);
 
