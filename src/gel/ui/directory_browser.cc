@@ -14,6 +14,7 @@
 #include "gel/ui/style.h"
 #include "gel/ui/utils.h"
 #include "third_party/imgui/imgui/imgui.h"
+#include "third_party/imgui/imgui/imgui_internal.h"
 
 DirectoryBrowser::DirectoryBrowser(Delegate& delegate) : delegate_(delegate) {}
 
@@ -25,6 +26,7 @@ void DirectoryBrowser::Open() {
   scroll_to_row_ = -1;
   path_input_[0] = '\0';
   pending_action_ = Action::kNone;
+  reopen_pending_ = false;
   error_.clear();
 
 #if defined(OS_WIN)
@@ -693,7 +695,19 @@ void DirectoryBrowser::Update(bool window_focused) {
     ImGui::PopStyleColor();
 
   if (!stay_open) {
-    open_ = false;
-    delegate_.OnBrowserDismissed();
+    if (ImGui::IsPopupOpen(
+            static_cast<ImGuiID>(0),
+            ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+      // ImGui closed the popup without the user dismissing it: another modal
+      // popup (e.g. an error message) opened at the same level and replaced
+      // it in the popup stack. Wait for that popup to close, then reopen.
+      reopen_pending_ = true;
+    } else if (reopen_pending_) {
+      reopen_pending_ = false;
+      ImGui::OpenPopup("Select Repository");
+    } else {
+      open_ = false;
+      delegate_.OnBrowserDismissed();
+    }
   }
 }

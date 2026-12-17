@@ -57,6 +57,10 @@ class DirectoryBrowser {
   std::vector<FlatRow> flat_tree_;
   bool open_ = false;
   bool show_ = false;
+  // Set when another modal popup replaced this one in the ImGui popup stack:
+  // reopen once that popup is gone, instead of treating the replacement as a
+  // user dismissal.
+  bool reopen_pending_ = false;
   int scroll_to_row_ = -1;
 
   char path_input_[1024] = {};

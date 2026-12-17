@@ -13,6 +13,7 @@
 #include "gel/ui/utils.h"
 #include "third_party/imgui/imgui/imgui_internal.h"
 #include "third_party/kaliber/base/log.h"
+#include "third_party/kaliber/base/thread_pool.h"
 
 using namespace base;
 using namespace eng;
@@ -1125,21 +1126,41 @@ void MainWindow::OnCreateRepository(const std::filesystem::path& path) {
     directory_browser_.ShowError(path, "Can't open: " + ec.message());
     return;
   }
-  Exec proc;
-  if (!proc.Start({"git", "init"}))
-    return;
-  while (proc.Poll()) {
-  }
-  if (proc.GetStatus() != Exec::Status::EXITED || proc.GetResult() != 0)
-    return;
-  git_repo_.Init([this](bool found) {
-    DCHECK(found);
-    UpdateWindowTitle();
-    Refresh();
-  });
-  directory_browser_.Close();
-  revision_range_.clear();
-  UpdateWindowTitle();
+  // On the pool: on a slow or hung filesystem, 'git init' can block for a
+  // while, and the main thread must stay responsive.
+  base::ThreadPool::Get().PostTaskAndReplyWithResult<std::string>(
+      HERE,
+      [path]() -> std::string {
+        Exec proc;
+        if (!proc.Start({"git", "init"}, false, path.string()))
+          return "Failed to start 'git init'.";
+        while (proc.Poll()) {
+        }
+        if (proc.GetStatus() != Exec::Status::EXITED || proc.GetResult() != 0) {
+          std::string error = proc.GetErr();
+          while (!error.empty() &&
+                 (error.back() == '\n' || error.back() == '\r'))
+            error.pop_back();
+          return error.empty() ? "'git init' failed." : error;
+        }
+        return {};
+      },
+      [this](std::string error) {
+        if (!error.empty()) {
+          // The browser is still open; the user can retry or pick another
+          // directory.
+          ShowPopup("Create repository failed", std::move(error));
+          return;
+        }
+        git_repo_.Init([this](bool found) {
+          DCHECK(found);
+          UpdateWindowTitle();
+          Refresh();
+        });
+        directory_browser_.Close();
+        revision_range_.clear();
+        UpdateWindowTitle();
+      });
 }
 
 void MainWindow::OnBrowserDismissed() {
