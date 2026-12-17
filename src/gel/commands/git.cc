@@ -33,7 +33,7 @@ std::string CommandLabel(const std::vector<std::string>& args) {
     std::string word = arg;
     bool is_hash =
         word.size() == 40 &&
-        word.find_first_not_of("0123456789abcdef") == std::string::npos;
+        word.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos;
     if (is_hash)
       word.resize(7);
     if (!label.empty())
