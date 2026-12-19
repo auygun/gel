@@ -4,6 +4,8 @@
 
 #include "base/exec.h"
 
+#include <tlhelp32.h>
+
 #include <algorithm>
 #include <cwchar>
 #include <string>
@@ -64,6 +66,183 @@ std::wstring BuildEnvironmentBlock(const Exec::Environment& env) {
   return block;
 }
 
+// The exit code of processes ended by Kill(), that of a process killed by
+// SIGINT.
+constexpr UINT kKilledExitCode = 128 + 2;
+
+// How long processes asked to exit by Kill() have before Poll() terminates
+// them, as Git for Windows waits for them. The cleanup at exit, run after
+// the other threads were ended, could wait for something they held. Git
+// itself may wait as long for the processes it started.
+constexpr ULONGLONG kGentleKillTimeoutMs = 10000;
+
+// What Kill() needs of the processes it ends. CreateRemoteThread() needs the
+// first five.
+constexpr DWORD kKillAccess =
+    PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION |
+    PROCESS_VM_WRITE | PROCESS_VM_READ | PROCESS_TERMINATE | SYNCHRONIZE;
+
+bool HasExited(HANDLE process) {
+  return WaitForSingleObject(process, 0) == WAIT_OBJECT_0;
+}
+
+void CloseAll(std::vector<HANDLE>& processes) {
+  for (HANDLE process : processes)
+    CloseHandle(process);
+  processes.clear();
+}
+
+ULONGLONG CreationTime(HANDLE process) {
+  FILETIME creation, exit, kernel, user;
+  if (!GetProcessTimes(process, &creation, &exit, &kernel, &user))
+    return 0;
+  return (static_cast<ULONGLONG>(creation.dwHighDateTime) << 32) |
+         creation.dwLowDateTime;
+}
+
+// The pid of the process that started |process|, or 0 when it can't be told.
+// Asked of the process itself, unlike a pid in a process snapshot, which may
+// have been given to another process since.
+DWORD ParentPid(HANDLE process) {
+  using QueryFunction = LONG(NTAPI*)(HANDLE, ULONG, void*, ULONG, ULONG*);
+  static const auto query = reinterpret_cast<QueryFunction>(GetProcAddress(
+      GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess"));
+  // PROCESS_BASIC_INFORMATION, with the members winternl.h leaves unnamed.
+  struct BasicInformation {
+    LONG exit_status;
+    void* peb_base_address;
+    ULONG_PTR affinity_mask;
+    LONG base_priority;
+    ULONG_PTR unique_process_id;
+    ULONG_PTR inherited_from_unique_process_id;
+  } info = {};
+  constexpr ULONG kProcessBasicInformation = 0;
+  // Fails with a negative NTSTATUS.
+  if (!query || query(process, kProcessBasicInformation, &info, sizeof(info),
+                      nullptr) < 0) {
+    return 0;
+  }
+  return static_cast<DWORD>(info.inherited_from_unique_process_id);
+}
+
+// Whether |process| runs a program named git.exe.
+bool IsGit(HANDLE process) {
+  std::wstring path(32768, L'\0');
+  DWORD size = static_cast<DWORD>(path.size());
+  if (!QueryFullProcessImageNameW(process, 0, path.data(), &size))
+    return false;
+  path.resize(size);
+  size_t slash = path.find_last_of(L"\\/");
+  size_t name = slash == std::wstring::npos ? 0 : slash + 1;
+  return _wcsicmp(path.c_str() + name, L"git.exe") == 0;
+}
+
+// Opens the git processes |root| runs, and those these run in turn. With git
+// started through Git for Windows' cmd\git.exe, a launcher that waits for
+// mingw64\bin\git.exe, the git doing the work is one of them. The others,
+// e.g. ssh or hooks, are left to git, which ends those it started as it
+// exits, as on POSIX, where SIGINT goes to git alone.
+std::vector<HANDLE> OpenGitDescendants(HANDLE root, DWORD root_pid) {
+  struct Git {
+    DWORD pid;
+    DWORD parent_pid;
+  };
+  std::vector<Git> gits;
+  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) {
+    DLOG(0) << "CreateToolhelp32Snapshot failed: " << GetLastError();
+    return {};
+  }
+  PROCESSENTRY32W entry = {};
+  entry.dwSize = sizeof(entry);
+  for (BOOL more = Process32FirstW(snapshot, &entry); more;
+       more = Process32NextW(snapshot, &entry)) {
+    if (_wcsicmp(entry.szExeFile, L"git.exe") == 0)
+      gits.push_back({entry.th32ProcessID, entry.th32ParentProcessID});
+  }
+  CloseHandle(snapshot);
+
+  std::vector<HANDLE> found;
+  // Opened processes that aren't killed, e.g. those that have exited. Their
+  // children are still looked for.
+  std::vector<HANDLE> not_killed;
+  // (pid, creation time) of the processes whose children are looked for.
+  // Their handles stay open, so their pids aren't reused meanwhile.
+  std::vector<std::pair<DWORD, ULONGLONG>> parents = {
+      {root_pid, CreationTime(root)}};
+  for (size_t i = 0; i < parents.size(); ++i) {
+    auto [parent_pid, parent_creation] = parents[i];
+    std::erase_if(gits, [&](const Git& git) {
+      if (git.parent_pid != parent_pid)
+        return false;
+      HANDLE process = OpenProcess(kKillAccess, FALSE, git.pid);
+      if (!process)
+        return false;
+      // Pids are reused. Not a process that got the pid of one in the
+      // snapshot that exited since: then its parent is another process. Nor
+      // a process started before the parent, whose own parent had the same
+      // pid and exited.
+      ULONGLONG creation = CreationTime(process);
+      if (ParentPid(process) != parent_pid || creation == 0 ||
+          creation < parent_creation) {
+        CloseHandle(process);
+        return false;
+      }
+      parents.emplace_back(git.pid, creation);
+      if (!HasExited(process) && IsGit(process))
+        found.push_back(process);
+      else
+        not_killed.push_back(process);
+      return true;
+    });
+  }
+  CloseAll(not_killed);
+  return found;
+}
+
+// The machine the code of |process| is for, or IMAGE_FILE_MACHINE_UNKNOWN
+// when it can't be told.
+USHORT ProcessMachine(HANDLE process) {
+  // Windows 11 tells it also for x64 code emulated on ARM64.
+  PROCESS_MACHINE_INFORMATION info = {};
+  if (GetProcessInformation(process, ProcessMachineTypeInfo, &info,
+                            sizeof(info))) {
+    return info.ProcessMachine;
+  }
+  // Before it, the only emulation was WOW64.
+  USHORT process_machine = IMAGE_FILE_MACHINE_UNKNOWN;
+  USHORT native_machine = IMAGE_FILE_MACHINE_UNKNOWN;
+  if (!IsWow64Process2(process, &process_machine, &native_machine))
+    return IMAGE_FILE_MACHINE_UNKNOWN;
+  return process_machine != IMAGE_FILE_MACHINE_UNKNOWN ? process_machine
+                                                       : native_machine;
+}
+
+// Makes |process| call ExitProcess(), as Git for Windows ends processes
+// gently (see compat/win32/exit-process.h in its source). Unlike with
+// TerminateProcess(), the process runs its cleanup at exit, where git
+// removes its lock files. kernel32.dll is loaded at the same address in all
+// processes for the same machine, and so is ExitProcess().
+bool ExitGently(HANDLE process) {
+  static const auto exit_process = reinterpret_cast<LPTHREAD_START_ROUTINE>(
+      GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
+  static const USHORT own_machine = ProcessMachine(GetCurrentProcess());
+  if (!exit_process || own_machine == IMAGE_FILE_MACHINE_UNKNOWN ||
+      ProcessMachine(process) != own_machine) {
+    return false;
+  }
+  HANDLE thread = CreateRemoteThread(
+      process, nullptr, 0, exit_process,
+      reinterpret_cast<void*>(static_cast<uintptr_t>(kKilledExitCode)), 0,
+      nullptr);
+  if (!thread) {
+    DLOG(0) << "CreateRemoteThread failed: " << GetLastError();
+    return false;
+  }
+  CloseHandle(thread);
+  return true;
+}
+
 }  // namespace
 
 Exec::~Exec() {
@@ -71,6 +250,7 @@ Exec::~Exec() {
     CloseHandle(process_handle_);
   if (thread_handle_ != INVALID_HANDLE_VALUE)
     CloseHandle(thread_handle_);
+  CloseAll(kill_targets_);
 }
 
 Exec::Exec(Exec&& other) noexcept
@@ -80,6 +260,8 @@ Exec::Exec(Exec&& other) noexcept
       process_handle_(other.process_handle_),
       thread_handle_(other.thread_handle_),
       killed_(other.killed_),
+      kill_targets_(std::move(other.kill_targets_)),
+      gentle_kill_time_(other.gentle_kill_time_),
       in_pipe_(std::move(other.in_pipe_)),
       out_pipe_(std::move(other.out_pipe_)),
       err_pipe_(std::move(other.err_pipe_)),
@@ -91,6 +273,8 @@ Exec::Exec(Exec&& other) noexcept
   other.process_handle_ = INVALID_HANDLE_VALUE;
   other.thread_handle_ = INVALID_HANDLE_VALUE;
   other.killed_ = false;
+  other.kill_targets_.clear();
+  other.gentle_kill_time_ = 0;
 }
 
 Exec& Exec::operator=(Exec&& other) noexcept {
@@ -99,12 +283,15 @@ Exec& Exec::operator=(Exec&& other) noexcept {
       CloseHandle(process_handle_);
     if (thread_handle_ != INVALID_HANDLE_VALUE)
       CloseHandle(thread_handle_);
+    CloseAll(kill_targets_);
     status_ = other.status_;
     result_ = other.result_;
     pid_ = other.pid_;
     process_handle_ = other.process_handle_;
     thread_handle_ = other.thread_handle_;
     killed_ = other.killed_;
+    kill_targets_ = std::move(other.kill_targets_);
+    gentle_kill_time_ = other.gentle_kill_time_;
     in_pipe_ = std::move(other.in_pipe_);
     out_pipe_ = std::move(other.out_pipe_);
     err_pipe_ = std::move(other.err_pipe_);
@@ -116,6 +303,8 @@ Exec& Exec::operator=(Exec&& other) noexcept {
     other.process_handle_ = INVALID_HANDLE_VALUE;
     other.thread_handle_ = INVALID_HANDLE_VALUE;
     other.killed_ = false;
+    other.kill_targets_.clear();
+    other.gentle_kill_time_ = 0;
   }
   return *this;
 }
@@ -274,11 +463,28 @@ bool Exec::Poll() {
     }
   }
 
+  // Not all callers terminate a killed process that doesn't exit.
+  if (status_ == Status::RUNNING && gentle_kill_time_ != 0 &&
+      GetTickCount64() - gentle_kill_time_ > kGentleKillTimeoutMs) {
+    DLOG(0) << "Exit timed out - pid: " << pid_;
+    Kill(true);
+  }
+
   if (status_ == Status::RUNNING) {
     DWORD ret = WaitForSingleObject(process_handle_, 0);
     if (ret == WAIT_OBJECT_0) {
       if (killed_) {
-        status_ = Status::KILLED;
+        // Not before the git processes it ran have exited too, having
+        // removed their lock files. Callers wait for the killed process to
+        // end before running the next git command.
+        std::erase_if(kill_targets_, [](HANDLE target) {
+          if (!HasExited(target))
+            return false;
+          CloseHandle(target);
+          return true;
+        });
+        if (kill_targets_.empty())
+          status_ = Status::KILLED;
       } else {
         DWORD exit_code = 0;
         GetExitCodeProcess(process_handle_, &exit_code);
@@ -302,19 +508,50 @@ bool Exec::Poll() {
   return more;
 }
 
-bool Exec::Kill(bool /*terminate*/) {
+bool Exec::Kill(bool terminate) {
   DCHECK(status_ != Status::UNINITIALIZED);
 
   // Not without a process, e.g. after Start() failed: INVALID_HANDLE_VALUE
   // is also the pseudo handle of the current process, i.e. Gel.
   if (process_handle_ == INVALID_HANDLE_VALUE)
     return false;
-  if (!TerminateProcess(process_handle_, 1)) {
+
+  if (terminate) {
+    for (HANDLE target : kill_targets_) {
+      if (!HasExited(target) && !TerminateProcess(target, kKilledExitCode))
+        DLOG(0) << "TerminateProcess failed: " << GetLastError();
+    }
+    if (!HasExited(process_handle_) &&
+        !TerminateProcess(process_handle_, kKilledExitCode)) {
+      DLOG(0) << "TerminateProcess failed: " << GetLastError();
+      status_ = Status::SYSTEM_ERROR;
+      return false;
+    }
+    killed_ = true;
+    gentle_kill_time_ = 0;
+    return true;
+  }
+
+  if (killed_)
+    return true;
+  // Looked for while the process still runs, as the launcher exits at once.
+  kill_targets_ = OpenGitDescendants(process_handle_, static_cast<DWORD>(pid_));
+  // The parents first: git ends the processes it started as it exits.
+  if (!HasExited(process_handle_) && !ExitGently(process_handle_) &&
+      !TerminateProcess(process_handle_, kKilledExitCode)) {
     DLOG(0) << "TerminateProcess failed: " << GetLastError();
+    CloseAll(kill_targets_);
     status_ = Status::SYSTEM_ERROR;
     return false;
   }
+  for (HANDLE target : kill_targets_) {
+    if (!HasExited(target) && !ExitGently(target) &&
+        !TerminateProcess(target, kKilledExitCode)) {
+      DLOG(0) << "TerminateProcess failed: " << GetLastError();
+    }
+  }
   killed_ = true;
+  gentle_kill_time_ = GetTickCount64();
   return true;
 }
 
@@ -332,6 +569,8 @@ void Exec::Detach() {
     CloseHandle(thread_handle_);
     thread_handle_ = INVALID_HANDLE_VALUE;
   }
+  CloseAll(kill_targets_);
+  gentle_kill_time_ = 0;
   status_ = Status::UNINITIALIZED;
   pid_ = 0;
   killed_ = false;

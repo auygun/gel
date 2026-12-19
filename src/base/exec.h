@@ -48,6 +48,12 @@ class Exec {
 
   bool Poll();
 
+  // Asks the process to exit, giving git the chance to remove its lock files
+  // (e.g. index.lock), or with |terminate| ends it at once. On POSIX it sends
+  // SIGINT or SIGKILL. On Windows, where there are no signals, the process
+  // and the git processes it runs are made to call ExitProcess(), as Git for
+  // Windows ends processes gently, which runs git's cleanup at exit.
+  // |terminate| uses TerminateProcess() on them.
   bool Kill(bool terminate = false);
 
   // Detach the child process, allowing it to continue running independently.
@@ -82,6 +88,13 @@ class Exec {
   HANDLE process_handle_ = INVALID_HANDLE_VALUE;
   HANDLE thread_handle_ = INVALID_HANDLE_VALUE;
   bool killed_ = false;
+  // The git processes the process runs, asked to exit by Kill() too. The
+  // process counts as killed once they have exited as well.
+  std::vector<HANDLE> kill_targets_;
+  // When Kill() asked the processes to exit, in GetTickCount64() time, or 0
+  // once they were terminated or weren't killed. Poll() terminates them if
+  // they take too long.
+  ULONGLONG gentle_kill_time_ = 0;
 #endif
   Pipe in_pipe_;
   Pipe out_pipe_;
