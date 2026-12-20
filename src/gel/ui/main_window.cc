@@ -630,8 +630,9 @@ void MainWindow::RequestExit() {
   if (runner_.IsBusy()) {
     popup_modal_.ShowConfirmation(
         "Exit?",
-        "A git command is running or a task is in progress. Exiting may "
-        "leave the repository mid-operation. Exit anyway?",
+        "\"git " + runner_.command_name() +
+            "\" is running. Exiting may leave the repository "
+            "mid-operation. Exit anyway?",
         [this] { platform_.Exit(); });
   } else {
     platform_.Exit();
