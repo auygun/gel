@@ -108,14 +108,23 @@ void Git::CloseStdin() {
   close_stdin_ = true;
 }
 
+void Git::RunFollowup(std::vector<std::string> args) {
+  DCHECK(std::this_thread::get_id() == worker_.get_id());
+  // Like RunWithArgs(), the output is parsed with core.quotePath=false.
+  args.insert(args.begin(), {"git", "-c", "core.quotePath=false"});
+  followup_args_ = std::move(args);
+}
+
 void Git::Kill() {
   // Pass an uninitialized Exec to the worker thread to kill the current
-  // process.
+  // process, and record the request so it is also honoured when no process
+  // is running (see OnKillRequested()).
   {
     std::scoped_lock scoped_lock(lock_);
     new_procs_.emplace_front();
     more_stdin_.clear();
     detach_requested_ = false;
+    kill_requested_ = true;
   }
   semaphore_.release();
 }
@@ -124,6 +133,8 @@ void Git::Detach() {
   {
     std::scoped_lock scoped_lock(lock_);
     detach_requested_ = true;
+    // The latest request wins, as in Kill().
+    kill_requested_ = false;
     new_procs_.emplace_front();
   }
   semaphore_.release();
@@ -141,6 +152,7 @@ void Git::WorkerMain() {
     if (!show_in_toolbar_)
       busy_callback_(true);
 
+    bool deferred_work = false;
     do {
       if (quit_.load(std::memory_order_relaxed))
         break;
@@ -152,6 +164,7 @@ void Git::WorkerMain() {
       std::string label;
       int run_id = 0;
       bool detach = false;
+      bool kill_requested = false;
       // Taken together with the new processes, so that input added after
       // starting a process never goes to the one it replaced.
       std::string more_stdin;
@@ -165,11 +178,16 @@ void Git::WorkerMain() {
         run_id = pending_run_id_;
         detach = detach_requested_;
         detach_requested_ = false;
+        kill_requested = kill_requested_;
+        kill_requested_ = false;
         more_stdin.swap(more_stdin_);
         close_stdin = close_stdin_;
       }
 
       if (!procs.empty()) {
+        // A main-thread process, or a Kill() or Detach() request, supersedes
+        // any follow-up queued from OnFinished().
+        followup_args_.clear();
         bool any_killed = false;
 
         // Kill or detach the current process. One that has exited but whose
@@ -207,6 +225,10 @@ void Git::WorkerMain() {
 
         if (any_killed)
           OnKilled();
+        else if (kill_requested)
+          // A kill was requested but nothing was running to kill: the run's
+          // deferred work is all that's left of it.
+          OnKillRequested();
         if (current_proc_.GetStatus() == Exec::Status::RUNNING) {
           current_stdin_ = std::move(stdin_data);
           run_id_ = run_id;
@@ -218,6 +240,7 @@ void Git::WorkerMain() {
           err_splitter_.cr_line.reset();
           if (show_in_toolbar_)
             BusyTracker::Get().Set(this, std::move(label));
+          is_followup_ = false;
           OnStarted();
           DLOG(0) << "Started - pid: " << current_proc_.pid();
         } else {
@@ -225,8 +248,34 @@ void Git::WorkerMain() {
           // stays listed until it has exited (see below).
           stdin_open_ = false;
           current_stdin_.clear();
+          is_followup_ = false;
           if (show_in_toolbar_ && death_row_.empty())
             BusyTracker::Get().Clear(this);
+        }
+      } else if (!followup_args_.empty()) {
+        // Start the follow-up queued by OnFinished(). The process that ended
+        // has been cleared; a main-thread process would have taken the branch
+        // above instead, superseding the follow-up.
+        Exec proc;
+        if (proc.Start(followup_args_, false, {}, env_, terminal_stderr_)) {
+          current_proc_ = std::move(proc);
+          if (show_in_toolbar_)
+            BusyTracker::Get().Set(this, CommandLabel(followup_args_));
+          followup_args_.clear();
+          run_id_ = 0;
+          stdin_open_ = false;
+          current_stdin_.clear();
+          stdin_offset_ = 0;
+          out_splitter_.carryover.clear();
+          out_splitter_.cr_line.reset();
+          err_splitter_.carryover.clear();
+          err_splitter_.cr_line.reset();
+          is_followup_ = true;
+          OnStarted();
+          DLOG(0) << "Started follow-up - pid: " << current_proc_.pid();
+        } else {
+          DLOG(0) << "Follow-up failed to start";
+          followup_args_.clear();
         }
       }
 
@@ -240,7 +289,7 @@ void Git::WorkerMain() {
           !Poll(current_proc_)) {
         DLOG(0) << "Terminated - pid: " << current_proc_.pid();
         current_proc_ = {};
-        if (show_in_toolbar_ && death_row_.empty())
+        if (show_in_toolbar_ && death_row_.empty() && followup_args_.empty())
           BusyTracker::Get().Clear(this);
       }
 
@@ -264,8 +313,13 @@ void Git::WorkerMain() {
           it = death_row_.erase(it);
         }
       }
+
+      // Let the derived class make progress on its deferred work. Last, so
+      // its busy entry is re-asserted after the process handling above may
+      // have cleared it.
+      deferred_work = OnDeferredWork();
     } while (current_proc_.GetStatus() != Exec::Status::UNINITIALIZED ||
-             !death_row_.empty());
+             !death_row_.empty() || !followup_args_.empty() || deferred_work);
     busy_.store(false, std::memory_order_relaxed);
     // Listed until the killed processes have exited too, as the main thread
     // may wait for them (see GitCmd::Update()). Clearing the entry wakes the

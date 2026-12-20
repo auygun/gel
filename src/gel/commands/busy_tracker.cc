@@ -15,6 +15,10 @@ void BusyTracker::Set(const void* owner, std::string command) {
   {
     std::scoped_lock lock(lock_);
     auto [it, inserted] = entries_.try_emplace(owner);
+    // Nothing changed: skip waking the main loop, so a worker re-asserting its
+    // entry on every iteration of its loop doesn't wake it each time.
+    if (!inserted && it->second.command == command)
+      return;
     // A worker replacing its command keeps its place in the list.
     if (inserted)
       it->second.order = next_order_++;

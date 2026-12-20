@@ -5,9 +5,11 @@
 #include "gel/commands/git_diff.h"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <string_view>
 
+#include "gel/commands/busy_tracker.h"
 #include "gel/commands/git_ls_tree.h"
 #include "gel/git_repo.h"
 #include "third_party/kaliber/base/log.h"
@@ -22,6 +24,11 @@ namespace {
 const char* const kPorcelainDiffArgs[] = {"--no-color", "--no-ext-diff",
                                           "--no-relative", "--src-prefix=a/",
                                           "--dst-prefix=b/"};
+
+// Untracked file contents are read into fixed-size chunks (see
+// GitDiff::OnDeferredWork), so a file with one huge line doesn't block the
+// worker loop either. The buffer is a member, sized once with this.
+constexpr size_t kUntrackedChunkSize = size_t{16} * 1024;
 
 // Returns the new path in "diff --git a/X b/Y", without the "diff --git ".
 // Either path is quoted if it has special characters (see UnquoteGitPath()).
@@ -63,7 +70,8 @@ std::string ParseDiffGitPath(std::string_view paths) {
 using namespace base;
 
 GitDiff::GitDiff(std::function<void(bool)> busy_callback)
-    : Git(std::move(busy_callback)) {}
+    : Git(std::move(busy_callback)),
+      untracked_chunk_(kUntrackedChunkSize, '\0') {}
 
 GitDiff::~GitDiff() {
   TerminateWorkerThread();
@@ -183,6 +191,16 @@ void GitDiff::FlushPendingEntry() {
 }
 
 void GitDiff::OnStarted() {
+  if (is_followup()) {
+    // The follow-up continues the run that just ended: its output is already
+    // in the buffers and the parse state leads into it, so neither is reset.
+    in_ls_files_ = followup_kind_ == Followup::kLsFiles;
+    followup_kind_ = Followup::kNone;
+    return;
+  }
+  in_ls_files_ = false;
+  untracked_queue_.clear();
+  CloseUntrackedFile();
   {
     std::scoped_lock lock(params_lock_);
     mode_ = pending_params_.mode;
@@ -215,6 +233,15 @@ void GitDiff::OnStarted() {
 }
 
 void GitDiff::OnOutput(std::string line) {
+  if (in_ls_files_) {
+    // The follow-up "git ls-files" command lists the untracked files, one
+    // (quoted) path per line. The contents are read incrementally by the
+    // worker loop (OnDeferredWork), queued here in listing order, so a large
+    // file doesn't block the loop. UnquoteGitPath() restores the exact paths.
+    untracked_queue_.push_back(UnquoteGitPath(line));
+    return;
+  }
+
   // Split space-separated parent hashes into individual "Parent: <hash>" lines.
   if (line.starts_with("Parents: ")) {
     size_t start = 9;  // skip "Parents: "
@@ -501,15 +528,27 @@ void GitDiff::OnKilled() {
   pending_entry_.unmerged = false;
   has_pending_entry_ = false;
   last_line_empty_ = false;
+  in_ls_files_ = false;
+  untracked_queue_.clear();
+  CloseUntrackedFile();
+}
+
+void GitDiff::OnKillRequested() {
+  // A kill was requested with no process running: the untracked file reads
+  // are all that's left of the run. Drop them, resetting as OnKilled() does.
+  OnKilled();
 }
 
 void GitDiff::OnFinished(Exec::Status status, int result) {
+  if (is_followup())
+    return;  // The follow-up's output was handled as it arrived.
   FlushPendingEntry();
   if (line_count_ == 0 && !commit_hash_.empty()) {
     // diff-tree produces no output for empty commits (--allow-empty) or when
-    // the path filter excludes all changed files. Run a lightweight command to
-    // fetch just the commit header.
-    std::vector<std::string> args = {"git", "show", "--no-patch",
+    // the path filter excludes all changed files. Fetch just the commit header
+    // with a follow-up command, which is killed and superseded like the main
+    // one, unlike a command nested in this one.
+    std::vector<std::string> args = {"show", "--no-patch",
                                      "--pretty=format:commit %H%n"
                                      "Parents: %P%n"
                                      "Author: %an <%ae>  %ad%n"
@@ -518,130 +557,168 @@ void GitDiff::OnFinished(Exec::Status status, int result) {
                                      "--date=format-local:%Y-%m-%d %H:%M:%S"};
     args.insert(args.end(), extra_args_.begin(), extra_args_.end());
     args.push_back(commit_hash_);
-    Exec proc;
-    if (proc.Start(args)) {
-      while (proc.Poll()) {
-      }
-      auto& out = proc.GetOut();
-      size_t start = 0;
-      for (;;) {
-        auto nl = out.find('\n', start);
-        if (nl == std::string::npos)
-          break;
-        OnOutput(out.substr(start, nl - start));
-        start = nl + 1;
-      }
-    }
+    followup_kind_ = Followup::kShowHeader;
+    RunFollowup(std::move(args));
   }
   if (mode_ == Mode::kUnstaged) {
-    std::vector<std::string> untracked;
-    Exec ls;
-    std::vector<std::string> ls_args = {"git"};
+    // Without -z, the listing has one (quoted) path per line, so each file is
+    // processed as its line streams in. With -z the whole output arrives as a
+    // single line, with no '\n' for the line splitter to work with, and all
+    // the files would be read at once. The quoting keeps paths with special
+    // characters, newlines included, on one line; UnquoteGitPath() restores
+    // them exactly.
+    std::vector<std::string> ls_args = {"ls-files", "--others",
+                                        "--exclude-standard", "--full-name"};
     // The path filter is relative to the current directory, as for the diff
     // above, so it's run from there, as given: pathspec magic such as
     // ":(exclude)dir" would break if made relative to the top level.
     // --full-name lists the paths relative to the top level all the same.
     // Without one, it's run from the top level, to list the whole repository.
     if (path_filter_worker_.empty() && !toplevel_.empty())
-      ls_args.insert(ls_args.end(), {"-C", toplevel_.string()});
-    ls_args.insert(
-        ls_args.end(),
-        // -z lists the paths as they are, rather than quoted
-        // if they have special characters.
-        {"ls-files", "--others", "--exclude-standard", "--full-name", "-z"});
+      ls_args.insert(ls_args.begin(), {"-C", toplevel_.string()});
     if (!path_filter_worker_.empty()) {
       ls_args.emplace_back("--");
       ls_args.insert(ls_args.end(), path_filter_worker_.begin(),
                      path_filter_worker_.end());
     }
-    if (ls.Start(ls_args)) {
-      while (ls.Poll()) {
-      }
-      auto& out = ls.GetOut();
-      size_t start = 0;
-      for (;;) {
-        auto end = out.find('\0', start);
-        if (end == std::string::npos)
-          break;
-        if (end > start)
-          untracked.push_back(out.substr(start, end - start));
-        start = end + 1;
-      }
-    }
-    if (!untracked.empty())
-      AppendUntrackedFiles(untracked);
+    followup_kind_ = Followup::kLsFiles;
+    RunFollowup(std::move(ls_args));
   }
 }
 
-void GitDiff::AppendUntrackedFiles(const std::vector<std::string>& paths) {
-  for (auto& path : paths) {
-    if (line_count_ > 0) {
-      buffers_.Push<std::string>({});
+void GitDiff::CloseUntrackedFile() {
+  untracked_file_.close();
+  untracked_carryover_.clear();
+}
+
+void GitDiff::PushUntrackedLine(std::string_view line) {
+  if (!line.empty() && line.back() == '\r')
+    line.remove_suffix(1);
+  if (worker_lang_ != Language::kNone) {
+    SyntaxState was = new_syntax_state_;
+    new_syntax_state_ = ScanSyntaxState(line, worker_lang_, new_syntax_state_);
+    if (new_syntax_state_ != was)
+      buffers_.Push<SyntaxTransition>(
+          {static_cast<int>(line_count_) + 1, {}, new_syntax_state_});
+  }
+  line_count_++;
+  std::string diff_line;
+  diff_line.reserve(line.size() + 1);
+  diff_line += '+';
+  diff_line += line;
+  buffers_.Push<std::string>(std::move(diff_line));
+  current_new_line_++;
+  buffers_.Push<DiffLineNumbers>({0, current_new_line_});
+}
+
+bool GitDiff::OnDeferredWork() {
+  if (untracked_queue_.empty() && !untracked_file_.is_open())
+    return false;
+
+  try {
+    // The worker cleared the toolbar's busy entry when the ls-files process
+    // ended; re-assert it so the main loop keeps drawing while the contents
+    // stream in. The base clears it again when the run ends. Re-setting the
+    // same entry on later iterations doesn't wake the main loop.
+    BusyTracker::Get().Set(this, "reading untracked files");
+
+    if (!untracked_file_.is_open()) {
+      // Start the next queued file: push its entry, header and hunk, then
+      // open it. A file that can't be opened is listed without content.
+      std::string path = std::move(untracked_queue_.front());
+      untracked_queue_.pop_front();
+
+      if (line_count_ > 0) {
+        buffers_.Push<std::string>({});
+        line_count_++;
+        buffers_.Push<DiffLineNumbers>({0, 0});
+      }
+
+      buffers_.Push<FileEntry>({FileStatus::kAdded, path, {}, line_count_});
+
+      std::string header = std::string("\x01") + path;
+      buffers_.Push<std::string>(header);
       line_count_++;
       buffers_.Push<DiffLineNumbers>({0, 0});
-    }
 
-    buffers_.Push<FileEntry>({FileStatus::kAdded, path, {}, line_count_});
+      worker_lang_ = DetectLanguage(path, ext_mappings_worker_);
+      old_syntax_state_ = {};
+      new_syntax_state_ = {};
+      current_old_line_ = 0;
+      current_new_line_ = 0;
+      current_extra_parent_lines_.clear();
+      in_hunk_ = true;
+      // The file content is shown as one added hunk. Record it so the lines
+      // are not attributed to the last hunk of the previous file, which can
+      // be a combined diff hunk of an unmerged file.
+      current_hunk_at_count_ = 2;
+      buffers_.Push<HunkEntry>({line_count_, 2});
 
-    std::string header = std::string("\x01") + path;
-    buffers_.Push<std::string>(header);
-    line_count_++;
-    buffers_.Push<DiffLineNumbers>({0, 0});
-
-    worker_lang_ = DetectLanguage(path, ext_mappings_worker_);
-    old_syntax_state_ = {};
-    new_syntax_state_ = {};
-    current_old_line_ = 0;
-    current_new_line_ = 0;
-    current_extra_parent_lines_.clear();
-    in_hunk_ = true;
-    // The file content is shown as one added hunk. Record it so the lines are
-    // not attributed to the last hunk of the previous file, which can be a
-    // combined diff hunk of an unmerged file.
-    current_hunk_at_count_ = 2;
-    buffers_.Push<HunkEntry>({line_count_, 2});
-
-    try {
-      std::ifstream file(WorkTreePath(toplevel_, path), std::ios::binary);
-      if (!file)
-        continue;
+      untracked_file_.open(WorkTreePath(toplevel_, path), std::ios::binary);
+      if (!untracked_file_.is_open())
+        return !untracked_queue_.empty();
 
       // Git treats a file as binary if its first 8000 bytes contain a NUL
       // byte. Check up front so no binary content is shown before the
       // placeholder message.
       std::string head;
       head.resize(8000);
-      file.read(&head[0], head.size());
-      head.resize(static_cast<size_t>(file.gcount()));
+      untracked_file_.read(&head[0], head.size());
+      head.resize(static_cast<size_t>(untracked_file_.gcount()));
       if (head.find('\0') != std::string::npos) {
+        CloseUntrackedFile();
         line_count_++;
         buffers_.Push<std::string>("* Binary file (not showing content).");
         buffers_.Push<DiffLineNumbers>({0, 0});
-        continue;
+        return !untracked_queue_.empty();
       }
-
-      file.clear();
-      file.seekg(0);
-      std::string line;
-      while (std::getline(file, line)) {
-        if (!line.empty() && line.back() == '\r')
-          line.pop_back();
-        if (worker_lang_ != Language::kNone) {
-          SyntaxState was = new_syntax_state_;
-          new_syntax_state_ =
-              ScanSyntaxState(line, worker_lang_, new_syntax_state_);
-          if (new_syntax_state_ != was)
-            buffers_.Push<SyntaxTransition>(
-                {static_cast<int>(line_count_) + 1, {}, new_syntax_state_});
-        }
-        line_count_++;
-        std::string diff_line = "+" + line;
-        buffers_.Push<std::string>(diff_line);
-        current_new_line_++;
-        buffers_.Push<DiffLineNumbers>({0, current_new_line_});
-      }
-    } catch (...) {
-      continue;
+      untracked_file_.clear();
+      untracked_file_.seekg(0);
     }
+
+    // Read fixed-size chunks up to a short deadline, then hand control back
+    // to the worker loop, which goes on handling kills and superseding runs,
+    // and resume here. Chunks rather than lines, so the deadline also holds
+    // in a file with no line breaks, whose one line is carried over from
+    // chunk to chunk. Lines end at '\n', with a '\r' before it dropped.
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(1);
+    do {
+      untracked_file_.read(
+          untracked_chunk_.data(),
+          static_cast<std::streamsize>(untracked_chunk_.size()));
+      auto read = static_cast<size_t>(untracked_file_.gcount());
+      std::string_view data(untracked_chunk_.data(), read);
+      for (;;) {
+        auto end = data.find('\n');
+        if (end == std::string_view::npos)
+          break;
+        if (untracked_carryover_.empty()) {
+          PushUntrackedLine(data.substr(0, end));
+        } else {
+          untracked_carryover_ += data.substr(0, end);
+          PushUntrackedLine(untracked_carryover_);
+          untracked_carryover_.clear();
+        }
+        data.remove_prefix(end + 1);
+      }
+      untracked_carryover_ += data;
+
+      if (!untracked_file_) {
+        // End of file, or it can't be read further: push the last line if
+        // it has no line break, and move on to the next file.
+        if (!untracked_carryover_.empty())
+          PushUntrackedLine(untracked_carryover_);
+        CloseUntrackedFile();
+        break;
+      }
+    } while (std::chrono::steady_clock::now() <= deadline);
+
+    return !untracked_queue_.empty() || untracked_file_.is_open();
+  } catch (...) {
+    // Skip the rest of this file rather than tear down the worker thread, and
+    // go on with the next one.
+    CloseUntrackedFile();
+    return !untracked_queue_.empty();
   }
 }

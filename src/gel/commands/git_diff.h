@@ -6,9 +6,12 @@
 #define GEL_COMMANDS_GIT_DIFF_H
 
 #include <atomic>
+#include <deque>
 #include <filesystem>
+#include <fstream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/double_buffer.h"
@@ -236,14 +239,43 @@ class GitDiff final : public Git {
   // character combined diff format used for merge commits.
   int current_hunk_at_count_ = 2;
 
+  // The follow-up command that continues the run when the main one produced
+  // no output of its own (an empty commit's header) or lists the untracked
+  // files after an unstaged diff. Set when queueing it in OnFinished(),
+  // consumed by the follow-up's OnStarted(). Worker thread only.
+  enum class Followup { kNone, kShowHeader, kLsFiles };
+  Followup followup_kind_ = Followup::kNone;
+  // True while the follow-up lists the untracked files, whose output is one
+  // (quoted) path per line rather than diff lines.
+  bool in_ls_files_ = false;
+  // The untracked files' contents are read incrementally, a bounded amount
+  // per worker loop iteration (OnDeferredWork), so a large file doesn't block
+  // the loop, which keeps handling kills and superseding runs. The ls-files
+  // follow-up queues the paths in listing order; the file being read stays
+  // open across iterations. Worker thread only: a new run or a kill drops the
+  // queue and closes the file, abandoning the reads without synchronization.
+  std::deque<std::string> untracked_queue_;
+  std::ifstream untracked_file_;
+  // The open file is read in fixed-size chunks rather than by lines, so a
+  // file with one huge line doesn't block the loop either: the incomplete
+  // last line of the chunks read so far.
+  std::string untracked_carryover_;
+  // The buffer the chunks are read into, sized once (kUntrackedChunkSize in
+  // git_diff.cc) so the reader doesn't allocate on every worker-loop
+  // iteration. Worker thread only.
+  std::string untracked_chunk_;
+
   void FlushPendingEntry();
-  void AppendUntrackedFiles(const std::vector<std::string>& paths);
+  void CloseUntrackedFile();
+  void PushUntrackedLine(std::string_view line);
+  bool OnDeferredWork() final;
 
   void OnStarted() final;
   void OnOutput(std::string line) final;
   void OnError(std::string) final {}
   void OnFinished(Exec::Status, int result) final;
   void OnKilled() final;
+  void OnKillRequested() final;
 
  public:
 };

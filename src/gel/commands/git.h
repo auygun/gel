@@ -79,6 +79,14 @@ class Git {
                    int run_id = 0,
                    bool keep_stdin_open = false);
 
+  // Worker thread, from OnFinished(): queues |args| — a git command without
+  // the leading "git", as for RunWithArgs() — to run after the current
+  // process ends, e.g. to fetch output a companion command produces. It is
+  // killed like any other process, and superseded by any RunWithArgs(),
+  // Kill() or Detach() call from the main thread. Only the most recent
+  // queued follow-up is kept.
+  void RunFollowup(std::vector<std::string> args);
+
   // Main thread: adds |data| to the stdin of the process started last, which
   // must have been started with |keep_stdin_open|.
   void WriteStdin(std::string_view data);
@@ -91,11 +99,20 @@ class Git {
   // process. Valid from OnStarted() on.
   int run_id() const { return run_id_; }
 
+  // Worker thread: true from OnStarted() on while the current process is a
+  // follow-up queued with RunFollowup() from OnFinished(), rather than one
+  // started by a RunWithArgs() call.
+  bool is_followup() const { return is_followup_; }
+
  protected:
   void TerminateWorkerThread();
 
  private:
   std::list<Exec> new_procs_;
+  // Args of a follow-up queued by RunFollowup() from OnFinished(), until the
+  // worker loop starts it. Worker thread only.
+  std::vector<std::string> followup_args_;
+  bool is_followup_ = false;        // Worker thread.
   std::string pending_stdin_;       // Guarded by lock_.
   bool pending_has_stdin_ = false;  // Guarded by lock_.
   int pending_run_id_ = 0;          // Guarded by lock_.
@@ -123,6 +140,7 @@ class Git {
   std::atomic<bool> busy_{false};
   std::atomic<bool> quit_{false};
   bool detach_requested_ = false;  // Guarded by lock_.
+  bool kill_requested_ = false;    // Guarded by lock_.
   std::atomic<bool> detached_{false};
   std::function<void(bool)> busy_callback_;
   std::thread worker_;
@@ -169,6 +187,17 @@ class Git {
   virtual void OnProgress(std::string line) {}
   virtual void OnFinished(Exec::Status, int result) = 0;
   virtual void OnKilled() = 0;
+  // Called from the worker thread when Kill() was requested but no process
+  // was running to kill, so OnKilled() didn't fire: whatever is left of the
+  // run is deferred work — e.g. GitDiff reading untracked file contents.
+  // The derived class can drop that work here. The default has none.
+  virtual void OnKillRequested() {}
+  // Called from the worker thread on every iteration, after the processes
+  // have been polled: does a bounded amount of the derived class's deferred
+  // work — e.g. GitDiff reading the contents of untracked files incrementally
+  // — and returns whether there is more, which keeps the worker loop alive so
+  // it can go on handling kills and superseding runs. The default has none.
+  virtual bool OnDeferredWork() { return false; }
 };
 
 #endif  // GEL_COMMANDS_GIT_H

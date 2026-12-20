@@ -25,7 +25,8 @@ class BusyTracker {
   BusyTracker(BusyTracker const&) = delete;
   BusyTracker& operator=(BusyTracker const&) = delete;
 
-  // Any thread: |owner| runs |command|, replacing what it ran before.
+  // Any thread: |owner| runs |command|, replacing what it ran before. Setting
+  // the command already set is cheap and doesn't call the OnChanged callback.
   void Set(const void* owner, std::string command);
 
   // Any thread: |owner| no longer runs anything.
