@@ -179,7 +179,10 @@ bool Gel::CreateRenderer(RendererType type) {
     renderer_ = Renderer::Create(t);
     if (settings_.vulkan_device[0] != '\0')
       renderer_->SetPreferredGpu(settings_.vulkan_device);
-    return renderer_->Initialize(platform_);
+    bool success = renderer_->Initialize(platform_);
+    if (success)
+      platform_->ShowWindow();
+    return success;
   };
 
   if (try_init(type)) {
@@ -353,7 +356,7 @@ std::pair<std::unique_ptr<Renderer>, std::unique_ptr<ImguiBackend>> Gel::Run(
         settings_.window_height = platform_->GetWindowHeight();
       }
       renderer_.reset();
-      CreateRenderer(*pending_renderer_);
+      CHECK(CreateRenderer(*pending_renderer_)) << "Failed to create renderer";
       {
         auto& bg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
         renderer_->SetClearColor({bg.x, bg.y, bg.z, bg.w});

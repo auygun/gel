@@ -228,6 +228,11 @@ class Platform {
 
   void SetWindowIcon(int width, int height, const unsigned char* rgba_pixels);
 
+  // Show the window after it was created hidden. Call after renderer
+  // initialization to avoid showing an empty window before the first frame.
+  // Only Windows creates the window hidden; elsewhere this does nothing.
+  void ShowWindow();
+
   void SetMouseCursor(int cursor);
 
   // Confine the cursor to the content area of the window while true.

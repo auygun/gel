@@ -324,6 +324,14 @@ void Platform::CreateMainWindow(bool use_opengl, int width, int height) {
   });
 
   glfwDefaultWindowHints();
+#if defined(OS_WIN)
+  // Create the window hidden so that it doesn't sit white and empty while
+  // Vulkan initializes, which takes a while on Windows. ShowWindow() shows
+  // it. Elsewhere the window stays visible from the start: on Wayland GLFW
+  // creates the window's toplevel and decoration objects only once it's
+  // shown, and WaylandFrame needs them when it's constructed.
+  glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+#endif
   if (!use_opengl) {
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
   } else {
@@ -572,6 +580,13 @@ int Platform::GetWindowHeight() const {
   int w, h;
   glfwGetWindowSize(window_, &w, &h);
   return h;
+}
+
+void Platform::ShowWindow() {
+#if defined(OS_WIN)
+  if (window_)
+    glfwShowWindow(window_);
+#endif
 }
 
 bool Platform::GetFramebufferScale(float& x, float& y) const {
