@@ -142,6 +142,7 @@ class FileList {
   PathTree tree_;
 
   void PrepareRevert();
+  void UnstageSelected();
 };
 
 #endif  // GEL_UI_LOWER_PANEL_FILE_LIST_H

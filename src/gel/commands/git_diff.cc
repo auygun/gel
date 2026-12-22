@@ -30,6 +30,31 @@ const char* const kPorcelainDiffArgs[] = {"--no-color", "--no-ext-diff",
 // worker loop either. The buffer is a member, sized once with this.
 constexpr size_t kUntrackedChunkSize = size_t{16} * 1024;
 
+// Whether "Submodule <path> <old>...<new> (<message>)" (".." for a fast
+// forward or rewind) is the header of a new submodule: its old hash is all
+// zeros. The message can't tell, as git says "(commits not present)" rather
+// than "(new submodule)" when the submodule's repo lacks the new commit.
+bool IsNewSubmoduleHeader(std::string_view line) {
+  // The path can hold "..", but nothing after the hashes does.
+  size_t sep = line.rfind("..");
+  if (sep == std::string_view::npos)
+    return false;
+  while (sep > 0 && line[sep - 1] == '.')
+    --sep;
+  // Git writes hashes in lowercase.
+  auto is_hex = [](char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+  };
+  size_t start = sep;
+  while (start > 0 && is_hex(line[start - 1]))
+    --start;
+  // An abbreviated hash has at least 4 digits, and the path comes before it.
+  if (sep - start < 4 || start == 0 || line[start - 1] != ' ')
+    return false;
+  return line.substr(start, sep - start).find_first_not_of('0') ==
+         std::string_view::npos;
+}
+
 // Returns the new path in "diff --git a/X b/Y", without the "diff --git ".
 // Either path is quoted if it has special characters (see UnquoteGitPath()).
 // Both can contain " b/", so unless the new one is quoted it is found by the
@@ -186,6 +211,7 @@ void GitDiff::FlushPendingEntry() {
     pending_entry_.old_path.clear();
     pending_entry_.start_line = 0;
     pending_entry_.unmerged = false;
+    pending_entry_.new_submodule = false;
     has_pending_entry_ = false;
   }
 }
@@ -218,6 +244,7 @@ void GitDiff::OnStarted() {
   pending_entry_.old_path.clear();
   pending_entry_.start_line = 0;
   pending_entry_.unmerged = false;
+  pending_entry_.new_submodule = false;
   has_pending_entry_ = false;
   line_count_ = 0;
   last_line_empty_ = false;
@@ -291,6 +318,7 @@ void GitDiff::OnOutput(std::string line) {
       pending_entry_.old_path.clear();
       pending_entry_.status = FileStatus::kSubmodule;
       pending_entry_.unmerged = false;
+      pending_entry_.new_submodule = false;
       pending_entry_.path = std::move(path);
       pending_entry_.start_line = line_count_;
       // The submodule log lines that follow are not a hunk of the previous
@@ -309,6 +337,8 @@ void GitDiff::OnOutput(std::string line) {
       line_count_++;
       buffers_.Push<DiffLineNumbers>({0, 0});
     }
+    if (IsNewSubmoduleHeader(line))
+      pending_entry_.new_submodule = true;
   } else if (line.starts_with("* Unmerged path ")) {
     bool was_pending = has_pending_entry_;
     FlushPendingEntry();
@@ -526,6 +556,7 @@ void GitDiff::OnKilled() {
   pending_entry_.old_path.clear();
   pending_entry_.start_line = 0;
   pending_entry_.unmerged = false;
+  pending_entry_.new_submodule = false;
   has_pending_entry_ = false;
   last_line_empty_ = false;
   in_ls_files_ = false;

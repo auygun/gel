@@ -80,6 +80,10 @@ struct FileEntry {
   // A conflicted file of the local changes: its index entry still has the
   // base, ours and theirs stages.
   bool unmerged = false;
+  // A submodule that the old side doesn't have: its header's old hash is all
+  // zeros. The status of a submodule is always kSubmodule, so this is what
+  // tells an added one from a changed one.
+  bool new_submodule = false;
 };
 
 class GitDiff final : public Git {
