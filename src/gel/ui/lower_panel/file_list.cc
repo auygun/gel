@@ -7,10 +7,12 @@
 #include <algorithm>
 #include <iterator>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "gel/commands/git_diff.h"
 #include "gel/commands/git_log.h"
+#include "gel/git_version.h"
 #include "gel/persistent_settings.h"
 #include "gel/ui/git_cmd_runner.h"
 #include "gel/ui/modules/image_view.h"
@@ -191,6 +193,69 @@ void FileList::PrepareRevert() {
         }
         RunChain(runner_, std::move(cmds), RefreshScope::kLocal);
       });
+}
+
+void FileList::UnstageSelected() {
+  auto files = git_diff_.GetFileList();
+  std::vector<std::string> added_paths;
+  std::vector<std::string> other_paths;
+  // A staged type change (e.g. a file replaced by a symlink or a submodule)
+  // is diffed as a deletion and an addition of the same path. That path is
+  // in HEAD, the deletion tells, so its addition is unstaged by restoring
+  // it from HEAD like any other change.
+  std::unordered_set<std::string_view> head_paths;
+  for (const auto& f : files) {
+    if (f.status == FileStatus::kDeleted ||
+        (f.status == FileStatus::kSubmodule && !f.new_submodule))
+      head_paths.insert(f.path);
+  }
+  auto add = [&](int idx) {
+    if (idx < 0 || idx >= static_cast<int>(files.size()))
+      return;
+    if (files[idx].status == FileStatus::kCommit)
+      return;
+    // An added file or submodule has no HEAD entry, and "git restore
+    // --staged" restores from HEAD, which a repo without commits doesn't
+    // have: its index entry is removed with "git rm --cached" instead, the
+    // same result where HEAD exists. -f gets past the safety check for a
+    // staged content that differs from both the worktree and HEAD; --cached
+    // leaves the worktree alone; -q keeps git from printing a line per file.
+    bool added = (files[idx].status == FileStatus::kAdded ||
+                  (files[idx].status == FileStatus::kSubmodule &&
+                   files[idx].new_submodule)) &&
+                 !head_paths.contains(files[idx].path);
+    auto& paths = added ? added_paths : other_paths;
+    paths.push_back(files[idx].path);
+    if (!files[idx].old_path.empty())
+      paths.push_back(files[idx].old_path);
+  };
+  if (multi_selection_.Size > 0) {
+    void* it = nullptr;
+    ImGuiID id;
+    while (multi_selection_.GetNextSelectedItem(&it, &id))
+      add(static_cast<int>(id));
+  } else {
+    add(selected_file_);
+  }
+  if (added_paths.empty() && other_paths.empty())
+    return;
+  std::vector<GitPathCommand> cmds;
+  if (!added_paths.empty()) {
+    std::vector<std::string> flags = {"-q", "-f", "--cached"};
+    // Since git 2.34, git rm leaves paths outside the sparse-checkout
+    // definition alone unless given --sparse, which git restore doesn't
+    // ask for: a file added there with "git add --sparse" couldn't be
+    // unstaged. Earlier versions have neither the check nor the option.
+    if (GitVersionAtLeast(2, 34))
+      flags.emplace_back("--sparse");
+    cmds = BuildGitPathCommands("rm", added_paths, flags);
+  }
+  if (!other_paths.empty()) {
+    auto r = BuildGitPathCommands("restore", other_paths, {"--staged"});
+    cmds.insert(cmds.end(), std::make_move_iterator(r.begin()),
+                std::make_move_iterator(r.end()));
+  }
+  RunChain(runner_, std::move(cmds), RefreshScope::kLocal);
 }
 
 void FileList::SyncTree(std::span<const FileEntry> files) {
@@ -425,14 +490,10 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
       PrepareRevert();
   }
   if (is_staged) {
-    auto selected_paths = GetSelectedPaths(true);
     bool busy = runner_.IsCommandBusy();
     ImGui::Separator();
-    if (ImGui::MenuItem("Unstage from Commit", "Ctrl+U", false, !busy)) {
-      RunChain(runner_,
-               BuildGitPathCommands("restore", selected_paths, {"--staged"}),
-               RefreshScope::kLocal);
-    }
+    if (ImGui::MenuItem("Unstage from Commit", "Ctrl+U", false, !busy))
+      UnstageSelected();
   }
 }
 
@@ -639,13 +700,8 @@ void FileList::Update(float width) {
         PrepareRevert();
     }
     if (!ImGui::GetTopMostPopupModal() && !cmd_busy && is_staged &&
-        ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_U, false)) {
-      auto paths = GetSelectedPaths(true);
-      if (!paths.empty()) {
-        RunChain(runner_, BuildGitPathCommands("restore", paths, {"--staged"}),
-                 RefreshScope::kLocal);
-      }
-    }
+        ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_U, false))
+      UnstageSelected();
   }
   ImGui::EndChild();
 }
