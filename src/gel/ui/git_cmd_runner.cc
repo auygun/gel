@@ -71,7 +71,8 @@ bool GitCmdRunner::MayFailPartway(const std::string& cmd_name) {
 bool GitCmdRunner::Run(std::vector<std::string> args,
                        RefreshScope scope,
                        FailureCallback on_failure,
-                       Exec::Environment env) {
+                       Exec::Environment env,
+                       std::string stdin_data) {
   if (cmd_.running())
     return false;
 
@@ -97,8 +98,9 @@ bool GitCmdRunner::Run(std::vector<std::string> args,
   }
 
   on_failure_ = std::move(on_failure);
+  chain_advanced_ = false;
   PrepareArgs(args, env);
-  if (!StartCmd(std::move(args), std::move(env))) {
+  if (!StartCmd(std::move(args), std::move(env), std::move(stdin_data))) {
     // Nothing runs, so the task is left as it was.
     task_ = prev_task;
     task_state_ = prev_task_state;
@@ -109,9 +111,10 @@ bool GitCmdRunner::Run(std::vector<std::string> args,
   return true;
 }
 
-void GitCmdRunner::RunNext(std::vector<std::string> args) {
+void GitCmdRunner::RunNext(std::vector<std::string> args,
+                           std::string stdin_data) {
   if (cmd_.running())
-    next_args_.push_back(std::move(args));
+    next_args_.push_back({std::move(args), std::move(stdin_data)});
 }
 
 void GitCmdRunner::Kill(int chain_id) {
@@ -143,7 +146,8 @@ void GitCmdRunner::PrepareArgs(std::vector<std::string>& args,
 }
 
 bool GitCmdRunner::StartCmd(std::vector<std::string> args,
-                            Exec::Environment extra_env) {
+                            Exec::Environment extra_env,
+                            std::string stdin_data) {
   // Lets git and ssh ask for passwords and passphrases in the console.
   Exec::Environment env = AskpassServer::Get().GetEnvironment();
   // Git takes stderr for a terminal (see the constructor). Keep it from
@@ -151,7 +155,7 @@ bool GitCmdRunner::StartCmd(std::vector<std::string> args,
   env.emplace_back("TERM", "dumb");
   env.insert(env.end(), extra_env.begin(), extra_env.end());
   cmd_.set_environment(std::move(env));
-  if (!cmd_.Run(std::move(args))) {
+  if (!cmd_.Run(std::move(args), std::move(stdin_data))) {
     AppendInfoLine("Failed to start the process.");
     return false;
   }
@@ -308,16 +312,20 @@ void GitCmdRunner::Update() {
       }
 
       // A killed command, or a failed one that may have done part of its
-      // work, is refreshed after like a successful one.
+      // work, is refreshed after like a successful one. So is one failing
+      // after earlier commands of its chain succeeded, e.g. the second batch
+      // of a large selection to stage after the first was staged.
       bool refresh_as_success = result.success || resolved_externally ||
-                                result.killed ||
+                                result.killed || chain_advanced_ ||
                                 MayFailPartway(cmd_.cmd_name());
       bool started_next = false;
       if (result.success && !next_args_.empty()) {
-        std::vector<std::string> args = std::move(next_args_.front());
+        auto next = std::move(next_args_.front());
         next_args_.pop_front();
-        PrepareArgs(args);
-        started_next = StartCmd(std::move(args));
+        PrepareArgs(next.first);
+        started_next =
+            StartCmd(std::move(next.first), {}, std::move(next.second));
+        chain_advanced_ = true;
         // The commands before it in the chain did their work, so the chain
         // ends as after success.
         if (!started_next)

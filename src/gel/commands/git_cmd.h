@@ -42,9 +42,10 @@ class GitCmd final : public Git {
   GitCmd(GitCmd const&) = delete;
   GitCmd& operator=(GitCmd const&) = delete;
 
-  // Runs "git <args...>" in the background. Captures the subcommand name
-  // (skipping a leading "-C <path>") for display purposes.
-  bool Run(std::vector<std::string> args);
+  // Runs "git <args...>" in the background, writing |stdin_data| to its
+  // standard input and closing it. Captures the subcommand name (skipping a
+  // leading "-C <path>") for display purposes.
+  bool Run(std::vector<std::string> args, std::string stdin_data = {});
 
   // Main thread: merges data streamed by the worker. Call once per frame.
   // Returns true if a command completed since the last call. A command stopped

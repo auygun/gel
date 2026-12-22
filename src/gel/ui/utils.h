@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 struct ColoredLine;
 struct ImDrawList;
@@ -14,6 +15,27 @@ struct ImVec2;
 
 // Renders a ColoredLine with per-segment colors resolved via ResolveColor.
 void RenderColoredLine(const ColoredLine& line);
+
+// One command of BuildGitPathCommands(): its arguments, and what to write to
+// its standard input.
+struct GitPathCommand {
+  std::vector<std::string> args;
+  std::string stdin_data;
+};
+
+// The commands that run "git <cmd> <flags...>" on |paths|, as literal
+// pathspecs. Run them in order, as one chain. A selection can hold as many
+// paths as the working tree has changes, more than fit on one command line.
+// With |from_file| (the command takes --pathspec-from-file, which git clean
+// doesn't) and git 2.26 or later, it is one command that reads the paths
+// from its standard input. Otherwise the paths are split among commands
+// whose command lines stay under the platform's limit: exec()'s, or
+// CreateProcess()'s 32767 characters.
+std::vector<GitPathCommand> BuildGitPathCommands(
+    const char* cmd,
+    const std::vector<std::string>& paths,
+    const std::vector<std::string>& flags = {},
+    bool from_file = true);
 
 // Middle-click paste of the primary selection (Linux convention) into an
 // InputText. Call immediately after ImGui::InputText(). Use it on its own where

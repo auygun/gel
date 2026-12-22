@@ -11,15 +11,13 @@
 #include <fstream>
 #include <string>
 
-#include "base/exec.h"
+#include "gel/git_version.h"
 #include "gel/ui/syntax_highlight.h"
 #include "gel/ui/upper_panel/commit_graph.h"
 #include "gel/ui/utils.h"
 #include "icon_data.h"
 #include "third_party/imgui/imgui/imgui_internal.h"
 #include "third_party/kaliber/base/log.h"
-#include "third_party/kaliber/base/task_runner.h"
-#include "third_party/kaliber/base/thread_pool.h"
 #include "third_party/stb/stb_image.h"
 #include "version.h"
 #if defined(OS_LINUX)
@@ -104,31 +102,6 @@ void SettingsModal::Open(PersistentSettings& settings,
   original_gpu_index_ = settings_gpu_index_;
   had_nav_focus_ = false;
   show_settings_ = true;
-
-  if (git_version_.empty()) {
-    base::ThreadPool::Get().PostTaskAndReplyWithResult<std::string>(
-        HERE,
-        []() -> std::string {
-          Exec exec;
-          if (!exec.Start({"git", "--version"}))
-            return {};
-          while (exec.Poll())
-            ;
-          std::string& line = exec.GetOut();
-          if (auto nl = line.find('\n'); nl != std::string::npos)
-            line.resize(nl);
-          while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
-            line.pop_back();
-          if (!line.empty()) {
-            constexpr std::string_view prefix = "git version ";
-            if (line.starts_with(prefix))
-              line = line.substr(prefix.size());
-            return std::move(line);
-          }
-          return {};
-        },
-        [this](std::string version) { git_version_ = std::move(version); });
-  }
 }
 
 void SettingsModal::RebuildFontFilter() {
@@ -613,12 +586,12 @@ SettingsModalResult SettingsModal::Update(PersistentSettings& settings,
       ImGui::BeginGroup();
       ImGui::TextDisabled("gel %s", GEL_VERSION);
       ImGui::TextDisabled("git %s",
-                          !git_version_.empty() ? git_version_.c_str() : "...");
+                          !GitVersion().empty() ? GitVersion().c_str() : "...");
       ImGui::EndGroup();
     } else {
       ImGui::TextDisabled("gel %s", GEL_VERSION);
       ImGui::TextDisabled("git %s",
-                          !git_version_.empty() ? git_version_.c_str() : "...");
+                          !GitVersion().empty() ? GitVersion().c_str() : "...");
     }
     ImGui::Separator();
     float button_width = ImGui::GetFontSize() * 6;

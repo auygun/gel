@@ -339,12 +339,19 @@ bool Git::Poll(Exec& proc) {
   // Write pending stdin data to the current process.
   if (stdin_open_ && proc.pid() == current_proc_.pid()) {
     if (stdin_offset_ < current_stdin_.size()) {
-      auto written = proc.Write({current_stdin_.data() + stdin_offset_,
-                                 current_stdin_.size() - stdin_offset_});
-      if (written > 0)
+      // As much as the pipe takes: Poll() may sleep before the next pass
+      // (a timer tick on Windows) when the process printed nothing, as git
+      // doesn't while it reads a list of paths.
+      while (stdin_offset_ < current_stdin_.size()) {
+        auto written = proc.Write({current_stdin_.data() + stdin_offset_,
+                                   current_stdin_.size() - stdin_offset_});
+        if (written <= 0) {
+          if (written < 0)
+            stdin_open_ = false;
+          break;
+        }
         stdin_offset_ += static_cast<size_t>(written);
-      else if (written < 0)
-        stdin_open_ = false;
+      }
     } else if (stdin_close_) {
       proc.CloseStdin();
       stdin_open_ = false;

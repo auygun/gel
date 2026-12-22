@@ -66,12 +66,12 @@ Pipe& Pipe::operator=(Pipe&& other) noexcept {
   return *this;
 }
 
-bool Pipe::Create() {
+bool Pipe::Create(unsigned long buffer_size) {
 #if defined(OS_WIN)
   SECURITY_ATTRIBUTES sa = {};
   sa.nLength = sizeof(SECURITY_ATTRIBUTES);
   sa.bInheritHandle = TRUE;
-  return CreatePipe(&handles_[kRead], &handles_[kWrite], &sa, 0) != 0;
+  return CreatePipe(&handles_[kRead], &handles_[kWrite], &sa, buffer_size) != 0;
 #elif defined(OS_LINUX)
   return pipe2(fd_, O_CLOEXEC) == 0;
 #else

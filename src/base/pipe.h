@@ -19,7 +19,9 @@ class Pipe {
   Pipe(Pipe&& other) noexcept;
   Pipe& operator=(Pipe&& other) noexcept;
 
-  bool Create();
+  // |buffer_size| is a hint for the size of the pipe's buffer, used on
+  // Windows only, where the default is small. 0 picks the default.
+  bool Create(unsigned long buffer_size = 0);
 
 #if defined(OS_WIN)
   // Creates the pipe as a named pipe whose name has "msys-" and "-pty" in
