@@ -13,7 +13,7 @@ GitCmd::~GitCmd() {
   TerminateWorkerThread();
 }
 
-bool GitCmd::Run(std::vector<std::string> args) {
+bool GitCmd::Run(std::vector<std::string> args, std::string stdin_data) {
   // Skip a leading "-C <path>" global option (prepended by GitCmdRunner)
   // so the subcommand name is captured from the actual subcommand.
   size_t offset =
@@ -22,7 +22,7 @@ bool GitCmd::Run(std::vector<std::string> args) {
   run_timer_ = {};
   // Set before the worker can see the new process.
   requested_run_id_.store(++last_run_id_, std::memory_order_relaxed);
-  if (!RunWithArgs(std::move(args), {}, last_run_id_))
+  if (!RunWithArgs(std::move(args), std::move(stdin_data), last_run_id_))
     return false;
   running_ = true;
   awaiting_clear_ = true;

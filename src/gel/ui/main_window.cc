@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <utility>
 
+#include "gel/git_version.h"
 #include "gel/ui/utils.h"
 #include "third_party/imgui/imgui/imgui_internal.h"
 #include "third_party/kaliber/base/log.h"
@@ -208,6 +209,8 @@ void MainWindow::Initialize(const CommandLine& command_line) {
       program_path_ = abs.string();
   }
   SetPendingStyle(settings_.style, settings_.layout, settings_.font_scale);
+  // Before the first command that depends on it, e.g. staging many files.
+  DetectGitVersion();
 
   // Skip gel-specific switches and any git log switches that would change the
   // output format and break GitLog's field parsing.

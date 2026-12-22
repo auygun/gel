@@ -5,7 +5,9 @@
 #include "gel/ui/lower_panel/file_list.h"
 
 #include <algorithm>
+#include <iterator>
 #include <string_view>
+#include <vector>
 
 #include "gel/commands/git_diff.h"
 #include "gel/commands/git_log.h"
@@ -18,15 +20,6 @@
 #include "third_party/imgui/imgui/imgui_internal.h"
 
 namespace {
-
-// The paths are file names, not patterns: without "literal", a file named
-// "draft-*" would also revert or delete "draft-1".
-void AppendLiteralPaths(std::vector<std::string>& args,
-                        const std::vector<std::string>& paths) {
-  args.emplace_back("--");
-  for (auto& p : paths)
-    args.push_back(":(literal)" + p);
-}
 
 // Renders one menu item per index stage of an unmerged file. Returns the
 // stage of the clicked one (1 base, 2 ours, 3 theirs), or 0.
@@ -41,19 +34,15 @@ int StageMenuItems() {
   return picked;
 }
 
-std::vector<std::string> BuildGitArgs(const char* cmd,
-                                      const std::vector<std::string>& paths) {
-  std::vector<std::string> args = {cmd};
-  AppendLiteralPaths(args, paths);
-  return args;
-}
-
-std::vector<std::string> BuildGitArgs(const char* cmd,
-                                      const char* flag,
-                                      const std::vector<std::string>& paths) {
-  std::vector<std::string> args = {cmd, flag};
-  AppendLiteralPaths(args, paths);
-  return args;
+// Runs |cmds| as one chain (see BuildGitPathCommands()).
+void RunChain(GitCmdRunner& runner,
+              std::vector<GitPathCommand> cmds,
+              RefreshScope scope) {
+  if (cmds.empty() || !runner.Run(std::move(cmds[0].args), scope, {}, {},
+                                  std::move(cmds[0].stdin_data)))
+    return;
+  for (size_t i = 1; i < cmds.size(); ++i)
+    runner.RunNext(std::move(cmds[i].args), std::move(cmds[i].stdin_data));
 }
 
 }  // namespace
@@ -189,13 +178,18 @@ void FileList::PrepareRevert() {
       "Revert Changes?",
       "Revert selected files? Uncommitted changes will be lost.",
       [this, rp = std::move(revert_paths), cp = std::move(clean_paths)]() {
+        std::vector<GitPathCommand> cmds;
         if (!cp.empty()) {
-          runner_.Run(BuildGitArgs("clean", "-f", cp), RefreshScope::kLocal);
-          if (!rp.empty())
-            runner_.RunNext(BuildGitArgs("checkout", rp));
-        } else if (!rp.empty()) {
-          runner_.Run(BuildGitArgs("checkout", rp), RefreshScope::kLocal);
+          // git clean takes no --pathspec-from-file.
+          cmds = BuildGitPathCommands("clean", cp, {"-f"},
+                                      /*from_file=*/false);
         }
+        if (!rp.empty()) {
+          auto co = BuildGitPathCommands("checkout", rp);
+          cmds.insert(cmds.end(), std::make_move_iterator(co.begin()),
+                      std::make_move_iterator(co.end()));
+        }
+        RunChain(runner_, std::move(cmds), RefreshScope::kLocal);
       });
 }
 
@@ -421,8 +415,10 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
     auto selected_paths = GetSelectedPaths();
     bool busy = runner_.IsCommandBusy();
     ImGui::Separator();
-    if (ImGui::MenuItem("Stage to Commit", "Ctrl+T", false, !busy))
-      runner_.Run(BuildGitArgs("add", selected_paths), RefreshScope::kLocal);
+    if (ImGui::MenuItem("Stage to Commit", "Ctrl+T", false, !busy)) {
+      RunChain(runner_, BuildGitPathCommands("add", selected_paths),
+               RefreshScope::kLocal);
+    }
     bool plural = selected_paths.size() > 1;
     if (ImGui::MenuItem(plural ? "Revert Changes" : "Revert Change", "Ctrl+J",
                         false, !busy))
@@ -432,9 +428,11 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
     auto selected_paths = GetSelectedPaths(true);
     bool busy = runner_.IsCommandBusy();
     ImGui::Separator();
-    if (ImGui::MenuItem("Unstage from Commit", "Ctrl+U", false, !busy))
-      runner_.Run(BuildGitArgs("restore", "--staged", selected_paths),
-                  RefreshScope::kLocal);
+    if (ImGui::MenuItem("Unstage from Commit", "Ctrl+U", false, !busy)) {
+      RunChain(runner_,
+               BuildGitPathCommands("restore", selected_paths, {"--staged"}),
+               RefreshScope::kLocal);
+    }
   }
 }
 
@@ -632,8 +630,10 @@ void FileList::Update(float width) {
         ImGui::GetIO().KeyCtrl) {
       if (ImGui::IsKeyPressed(ImGuiKey_T, false)) {
         auto paths = GetSelectedPaths();
-        if (!paths.empty())
-          runner_.Run(BuildGitArgs("add", paths), RefreshScope::kLocal);
+        if (!paths.empty()) {
+          RunChain(runner_, BuildGitPathCommands("add", paths),
+                   RefreshScope::kLocal);
+        }
       }
       if (ImGui::IsKeyPressed(ImGuiKey_J, false))
         PrepareRevert();
@@ -641,9 +641,10 @@ void FileList::Update(float width) {
     if (!ImGui::GetTopMostPopupModal() && !cmd_busy && is_staged &&
         ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_U, false)) {
       auto paths = GetSelectedPaths(true);
-      if (!paths.empty())
-        runner_.Run(BuildGitArgs("restore", "--staged", paths),
-                    RefreshScope::kLocal);
+      if (!paths.empty()) {
+        RunChain(runner_, BuildGitPathCommands("restore", paths, {"--staged"}),
+                 RefreshScope::kLocal);
+      }
     }
   }
   ImGui::EndChild();

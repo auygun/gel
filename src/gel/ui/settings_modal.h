@@ -90,8 +90,6 @@ class SettingsModal {
   void InstallBashCompletion();
   void UninstallBashCompletion();
 #endif
-  std::string git_version_;
-
   GraphicsDelegate& graphics_delegate_;
   // The app icon, created the first time the modal is shown.
   GraphicsDelegate::ImageId icon_ = GraphicsDelegate::kNoImage;

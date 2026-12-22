@@ -23,6 +23,35 @@ extern char** environ;
 
 namespace {
 
+// The message for |err| from the calls a child makes before exec, without
+// strerror(), which isn't async-signal-safe. Null for other errors.
+const char* ChildErrnoText(int err) {
+  switch (err) {
+    case ENOENT:
+      return "No such file or directory";
+    case EACCES:
+      return "Permission denied";
+    case ENOTDIR:
+      return "Not a directory";
+    case E2BIG:
+      return "Argument list too long";
+    case ENOEXEC:
+      return "Exec format error";
+    case ENOMEM:
+      return "Cannot allocate memory";
+    case ENAMETOOLONG:
+      return "File name too long";
+    case ELOOP:
+      return "Too many levels of symbolic links";
+    case ETXTBSY:
+      return "Text file busy";
+    case EBADF:
+      return "Bad file descriptor";
+    default:
+      return nullptr;
+  }
+}
+
 // The parent's environment with |env| added, as "name=value" strings.
 std::vector<std::string> BuildEnvironment(const Exec::Environment& env) {
   std::vector<std::string> result;
@@ -132,27 +161,60 @@ bool Exec::Start(const std::vector<std::string>& args,
     return fail("fork()");
   if (pid_ == 0) {
     // Child
+    // The parent only sees the exit code, so the reason is written where
+    // the program's own errors would have gone: to its stderr, which is the
+    // pipe gel reads. A silent -1 (255) tells the user nothing.
+    // Only async-signal-safe calls (write(), strlen()) until exec: fork()
+    // copied any lock another thread held at the time, e.g. malloc's or the
+    // locale's, which strerror() and snprintf() may take, and nothing in
+    // the child would ever release it.
+    auto fail_child = [](const char* what) {
+      int err = errno;
+      auto put = [](const char* s) {
+        ssize_t ignored = write(STDERR_FILENO, s, strlen(s));
+        (void)ignored;
+      };
+      put("gel: ");
+      put(what);
+      put(" failed: ");
+      if (const char* text = ChildErrnoText(err)) {
+        put(text);
+      } else {
+        char num[24];
+        char* p = num + sizeof(num);
+        *--p = '\0';
+        unsigned value = err < 0 ? 0u : static_cast<unsigned>(err);
+        do {
+          *--p = static_cast<char>('0' + value % 10);
+          value /= 10;
+        } while (value != 0);
+        put("errno ");
+        put(p);
+      }
+      put("\n");
+      _exit(-1);
+    };
     if (with_stdin) {
       if (dup2(in_pipe_[Pipe::kRead], STDIN_FILENO) < 0)
-        _exit(-1);
+        fail_child("dup2");
       in_pipe_.CloseAll();
     } else {
       close(STDIN_FILENO);
     }
     if (dup2(out_pipe_[Pipe::kWrite], STDOUT_FILENO) < 0 ||
         dup2(err_pipe_[Pipe::kWrite], STDERR_FILENO) < 0)
-      _exit(-1);
+      fail_child("dup2");
     out_pipe_.CloseAll();
     err_pipe_.CloseAll();
 
     if (!working_dir.empty() && chdir(working_dir.c_str()) != 0)
-      _exit(-1);
+      fail_child("chdir");
 
     // execvp() passes environ on to the program.
     if (!envp.empty())
       environ = envp.data();
     execvp(pargs.front(), const_cast<char* const*>(pargs.data()));
-    _exit(-1);
+    fail_child("execvp");
   } else {
     status_ = Status::RUNNING;
     if (with_stdin) {

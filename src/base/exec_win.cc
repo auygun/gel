@@ -16,6 +16,13 @@
 
 namespace {
 
+// The buffer of the child's stdin, and the most written to it at once. The
+// default holds a few KB, and Poll() sleeps a timer tick (about 15.6 ms)
+// whenever the child printed nothing, as git doesn't while it reads the
+// paths of --pathspec-from-file=-: a few KB per tick would feed a large
+// selection in at a few hundred KB/s.
+constexpr DWORD kStdinBufferSize = 1024 * 1024;
+
 std::wstring Utf8ToWide(const std::string& text) {
   int size = MultiByteToWideChar(CP_UTF8, 0, text.data(),
                                  static_cast<int>(text.size()), nullptr, 0);
@@ -327,7 +334,7 @@ bool Exec::Start(const std::vector<std::string>& args,
     status_ = Status::SYSTEM_ERROR;
     return false;
   };
-  if (with_stdin && !in_pipe_.Create())
+  if (with_stdin && !in_pipe_.Create(kStdinBufferSize))
     return fail("in_pipe");
   if (!out_pipe_.Create())
     return fail("out_pipe");
@@ -369,25 +376,63 @@ bool Exec::Start(const std::vector<std::string>& args,
     cmd_line += '"';
   }
 
-  STARTUPINFOA si = {};
-  si.cb = sizeof(si);
-  si.dwFlags = STARTF_USESTDHANDLES;
-  si.hStdInput = with_stdin ? in_pipe_[Pipe::kRead] : INVALID_HANDLE_VALUE;
-  si.hStdOutput = out_pipe_[Pipe::kWrite];
-  si.hStdError = err_pipe_[Pipe::kWrite];
+  // The child inherits only its own ends of the pipes. Without a list, it
+  // would inherit every inheritable handle of gel, including the child-side
+  // ends of processes other threads are starting at the same time. One
+  // holding the write end of another child's stdin keeps that child from
+  // ever reading to the end: "git add --pathspec-from-file=-" would wait as
+  // long as a long-lived "git cat-file --batch" lives. Each process started
+  // here passes its own list, so none of them can take another's handles,
+  // and processes still start in parallel. The list must stay valid until
+  // CreateProcess() returns.
+  HANDLE inherited[3];
+  DWORD inherited_count = 0;
+  if (with_stdin)
+    inherited[inherited_count++] = in_pipe_[Pipe::kRead];
+  inherited[inherited_count++] = out_pipe_[Pipe::kWrite];
+  inherited[inherited_count++] = err_pipe_[Pipe::kWrite];
+  SIZE_T attr_size = 0;
+  InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_size);
+  std::vector<char> attr_buffer(attr_size);
+  auto* attrs =
+      reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_buffer.data());
+  if (!InitializeProcThreadAttributeList(attrs, 1, 0, &attr_size))
+    return fail("InitializeProcThreadAttributeList");
+  if (!UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                 inherited, inherited_count * sizeof(HANDLE),
+                                 nullptr, nullptr)) {
+    DWORD error = GetLastError();
+    DeleteProcThreadAttributeList(attrs);
+    SetLastError(error);
+    return fail("UpdateProcThreadAttribute");
+  }
+
+  STARTUPINFOEXA si = {};
+  si.StartupInfo.cb = sizeof(si);
+  si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  si.StartupInfo.hStdInput =
+      with_stdin ? in_pipe_[Pipe::kRead] : INVALID_HANDLE_VALUE;
+  si.StartupInfo.hStdOutput = out_pipe_[Pipe::kWrite];
+  si.StartupInfo.hStdError = err_pipe_[Pipe::kWrite];
+  si.lpAttributeList = attrs;
 
   std::wstring env_block;
-  DWORD flags = CREATE_NO_WINDOW;
+  DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
   if (!env.empty()) {
     env_block = BuildEnvironmentBlock(env);
     flags |= CREATE_UNICODE_ENVIRONMENT;
   }
 
   PROCESS_INFORMATION pi = {};
-  if (!CreateProcessA(nullptr, cmd_line.data(), nullptr, nullptr, TRUE, flags,
-                      env.empty() ? nullptr : env_block.data(),
-                      working_dir.empty() ? nullptr : working_dir.c_str(), &si,
-                      &pi)) {
+  BOOL created =
+      CreateProcessA(nullptr, cmd_line.data(), nullptr, nullptr, TRUE, flags,
+                     env.empty() ? nullptr : env_block.data(),
+                     working_dir.empty() ? nullptr : working_dir.c_str(),
+                     &si.StartupInfo, &pi);
+  DWORD create_error = GetLastError();
+  DeleteProcThreadAttributeList(attrs);
+  if (!created) {
+    SetLastError(create_error);
     return fail("CreateProcess");
   }
 
@@ -581,9 +626,8 @@ int64_t Exec::Write(std::span<const char> data) {
   // free space in the pipe's buffer then writes nothing at all rather than
   // what fits, so try smaller pieces until one fits or the pipe is full.
   // Writes up to the buffer size go through whole once there is room.
-  constexpr DWORD kMaxWrite = 4096;
   DWORD size = static_cast<DWORD>(
-      (std::min)(data.size(), static_cast<size_t>(kMaxWrite)));
+      (std::min)(data.size(), static_cast<size_t>(kStdinBufferSize)));
   while (size > 0) {
     DWORD written = 0;
     if (!WriteFile(in_pipe_[Pipe::kWrite], data.data(), size, &written,

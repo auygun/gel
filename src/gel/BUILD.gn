@@ -110,6 +110,8 @@ executable("gel") {
     "gel.h",
     "git_repo.cc",
     "git_repo.h",
+    "git_version.cc",
+    "git_version.h",
     "persistent_settings.cc",
     "persistent_settings.h",
     "ref_decorations.cc",

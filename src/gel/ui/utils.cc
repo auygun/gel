@@ -10,11 +10,91 @@
 #include <string>
 #include <string_view>
 
+#include "gel/git_version.h"
 #include "gel/ui/colored_line.h"
 #include "gel/ui/style.h"
 #include "third_party/imgui/imgui/imgui.h"
 #include "third_party/imgui/imgui/imgui_internal.h"
 #include "third_party/kaliber/platform/platform.h"
+
+namespace {
+
+#if defined(OS_WIN)
+// CreateProcess() takes at most 32767 characters. The rest is left for git's
+// path and the options gel puts before the command (see commands/git.cc).
+constexpr size_t kMaxCommandLine = 30000;
+#else
+// Well under exec()'s limit, which the environment shares: ARG_MAX is 2 MiB
+// on most Linux systems, and 256 KiB on older macOS.
+constexpr size_t kMaxCommandLine = size_t{128} * 1024;
+#endif
+
+// The space |arg| takes on a command line.
+size_t CommandLineCost(std::string_view arg) {
+#if defined(OS_WIN)
+  // Quoted and preceded by a space. Escaping at worst doubles backslashes
+  // and quotes (see exec_win.cc).
+  return arg.size() +
+         static_cast<size_t>(
+             std::count_if(arg.begin(), arg.end(),
+                           [](char c) { return c == '\\' || c == '"'; })) +
+         3;
+#else
+  // NUL-terminated, and a pointer in argv.
+  return arg.size() + 1 + sizeof(char*);
+#endif
+}
+
+}  // namespace
+
+std::vector<GitPathCommand> BuildGitPathCommands(
+    const char* cmd,
+    const std::vector<std::string>& paths,
+    const std::vector<std::string>& flags,
+    bool from_file) {
+  if (paths.empty())
+    return {};
+  std::vector<std::string> base = {cmd};
+  base.insert(base.end(), flags.begin(), flags.end());
+  // The paths are file names, not patterns: without "literal", a file named
+  // "draft-*" would also be staged or reverted along with "draft-1".
+  constexpr std::string_view kLiteral = ":(literal)";
+  std::vector<GitPathCommand> cmds;
+  // --pathspec-from-file is in git 2.25 for add, checkout and restore, and
+  // in 2.26 for rm. Until the version is known, the paths go in arguments,
+  // which works with any git.
+  if (from_file && GitVersionAtLeast(2, 26)) {
+    GitPathCommand& c = cmds.emplace_back();
+    c.args = std::move(base);
+    c.args.emplace_back("--pathspec-from-file=-");
+    c.args.emplace_back("--pathspec-file-nul");
+    for (const auto& p : paths) {
+      c.stdin_data += kLiteral;
+      c.stdin_data += p;
+      c.stdin_data.push_back('\0');
+    }
+    return cmds;
+  }
+  base.emplace_back("--");
+  size_t base_cost = 0;
+  for (const auto& arg : base)
+    base_cost += CommandLineCost(arg);
+  size_t cost = 0;
+  for (const auto& p : paths) {
+    std::string arg = std::string(kLiteral) + p;
+    size_t arg_cost = CommandLineCost(arg);
+    // At least one path per command, even one too long to fit, so that the
+    // failure is reported rather than the path skipped.
+    if (cmds.empty() || (cmds.back().args.size() > base.size() &&
+                         cost + arg_cost > kMaxCommandLine)) {
+      cmds.push_back({base, {}});
+      cost = base_cost;
+    }
+    cmds.back().args.push_back(std::move(arg));
+    cost += arg_cost;
+  }
+  return cmds;
+}
 
 void RenderColoredLine(const ColoredLine& line) {
   if (line.segments.empty())

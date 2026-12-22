@@ -106,17 +106,21 @@ class GitCmdRunner {
   // can skip a full refresh for commands with limited effect. |on_failure|,
   // if set, is called if this command fails, before the error callback. It
   // isn't called for a command queued with RunNext(). |env| is added to the
-  // environment of this command only.
+  // environment of this command only. |stdin_data| is written to the
+  // command's standard input, for commands taking their arguments from
+  // there (see BuildGitPathCommands()).
   bool Run(std::vector<std::string> args,
            RefreshScope scope = RefreshScope::kFull,
            FailureCallback on_failure = {},
-           Exec::Environment env = {});
+           Exec::Environment env = {},
+           std::string stdin_data = {});
 
   // Queues a command to run after the current one, and any queued before it,
   // finish successfully. Ignored if no command is running. The result
   // callback fires only after the last command in the chain. A failure drops
-  // the rest of the chain.
-  void RunNext(std::vector<std::string> args);
+  // the rest of the chain. |stdin_data| is written to the command's standard
+  // input, as for Run().
+  void RunNext(std::vector<std::string> args, std::string stdin_data = {});
 
   // Kills the command running in the serialized slot and drops the commands
   // queued after it with RunNext(), if it's still the chain of commands
@@ -209,7 +213,10 @@ class GitCmdRunner {
   // |on_failure| of the running command, see Run().
   FailureCallback on_failure_;
   // Commands queued with RunNext(), in order.
-  std::deque<std::vector<std::string>> next_args_;
+  std::deque<std::pair<std::vector<std::string>, std::string>> next_args_;
+  // Whether a command of the running chain has already succeeded, so its
+  // work is done even if a later one fails.
+  bool chain_advanced_ = false;
   // Number of output lines of the running command appended to task_output_.
   size_t output_lines_appended_ = 0;
   // Questions from git or ssh waiting for an answer, oldest first.
@@ -223,7 +230,8 @@ class GitCmdRunner {
   // Runs |args| in the serialized slot, with |extra_env| added to its
   // environment, and logs that its process started, or failed to start.
   bool StartCmd(std::vector<std::string> args,
-                Exec::Environment extra_env = {});
+                Exec::Environment extra_env = {},
+                std::string stdin_data = {});
   // Logs that the process in the serialized slot ended, and how.
   void AppendEndLine(const GitCmd::Result& result);
   // Appends |text| to task_output_ as an info line.
