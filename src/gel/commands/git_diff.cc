@@ -30,29 +30,49 @@ const char* const kPorcelainDiffArgs[] = {"--no-color", "--no-ext-diff",
 // worker loop either. The buffer is a member, sized once with this.
 constexpr size_t kUntrackedChunkSize = size_t{16} * 1024;
 
-// Whether "Submodule <path> <old>...<new> (<message>)" (".." for a fast
-// forward or rewind) is the header of a new submodule: its old hash is all
-// zeros. The message can't tell, as git says "(commits not present)" rather
-// than "(new submodule)" when the submodule's repo lacks the new commit.
-bool IsNewSubmoduleHeader(std::string_view line) {
+// A "Submodule <path> ..." line of "git diff --submodule".
+struct SubmoduleHeader {
+  std::string_view path;
+  // The old hash is all zeros: the old side doesn't have the submodule.
+  bool is_new = false;
+};
+
+// Parses a line of "git diff --submodule" starting with "Submodule ":
+//   "Submodule <path> <old>..<new>:" (changed, followed by "> msg" lines)
+//   "Submodule <path> <old>...<new> (<message>)", e.g. "(new submodule)"
+//   "Submodule <path> contains modified content" (or untracked content)
+// ".." or "..." and the message vary. Git doesn't quote the path, which can
+// hold spaces, so it is found by what follows it. A new submodule is told by
+// its old hash, as the message can't tell: git says "(commits not present)"
+// rather than "(new submodule)" when the submodule's repo lacks the commit.
+SubmoduleHeader ParseSubmoduleHeader(std::string_view line) {
+  std::string_view rest = line.substr(std::string_view("Submodule ").size());
+  for (std::string_view suffix :
+       {" contains modified content", " contains untracked content"}) {
+    if (rest.ends_with(suffix))
+      return {rest.substr(0, rest.size() - suffix.size())};
+  }
   // The path can hold "..", but nothing after the hashes does.
-  size_t sep = line.rfind("..");
-  if (sep == std::string_view::npos)
-    return false;
-  while (sep > 0 && line[sep - 1] == '.')
-    --sep;
-  // Git writes hashes in lowercase.
-  auto is_hex = [](char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-  };
-  size_t start = sep;
-  while (start > 0 && is_hex(line[start - 1]))
-    --start;
-  // An abbreviated hash has at least 4 digits, and the path comes before it.
-  if (sep - start < 4 || start == 0 || line[start - 1] != ' ')
-    return false;
-  return line.substr(start, sep - start).find_first_not_of('0') ==
-         std::string_view::npos;
+  size_t sep = rest.rfind("..");
+  if (sep != std::string_view::npos) {
+    while (sep > 0 && rest[sep - 1] == '.')
+      --sep;
+    // Git writes hashes in lowercase.
+    auto is_hex = [](char c) {
+      return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+    };
+    size_t start = sep;
+    while (start > 0 && is_hex(rest[start - 1]))
+      --start;
+    // An abbreviated hash has at least 4 digits, after the path and a space.
+    if (sep - start >= 4 && start > 0 && rest[start - 1] == ' ') {
+      std::string_view old_hash = rest.substr(start, sep - start);
+      return {rest.substr(0, start - 1),
+              old_hash.find_first_not_of('0') == std::string_view::npos};
+    }
+  }
+  // None of the above: the path up to the first space, as a best guess.
+  return {rest.substr(0, rest.find(' '))};
 }
 
 // Returns the new path in "diff --git a/X b/Y", without the "diff --git ".
@@ -289,17 +309,11 @@ void GitDiff::OnOutput(std::string line) {
   }
 
   if (line.starts_with("Submodule ")) {
-    // Submodule changes appear as standalone lines:
-    //   "Submodule path HASH1..HASH2:" (updated, followed by "> msg" lines)
-    //   "Submodule path HASH1...HASH2 (new submodule)"
-    //   "Submodule path HASH1...HASH2 (submodule deleted)"
-    //   "Submodule path contains modified content" (dirty worktree)
-    // Extract submodule path from "Submodule <path> <hashes>".
-    size_t path_start = 10;
-    size_t path_end = line.find(' ', path_start);
-    std::string path = path_end != std::string::npos
-                           ? line.substr(path_start, path_end - path_start)
-                           : line.substr(path_start);
+    // Submodule changes appear as standalone lines (see
+    // ParseSubmoduleHeader()).
+    SubmoduleHeader parsed = ParseSubmoduleHeader(line);
+    bool is_new = parsed.is_new;
+    std::string path(parsed.path);
     // A worktree diff can emit two headers for the same submodule: one for a
     // dirty worktree and one for the pointer change. Keep them in one entry.
     bool same_entry = has_pending_entry_ &&
@@ -337,7 +351,7 @@ void GitDiff::OnOutput(std::string line) {
       line_count_++;
       buffers_.Push<DiffLineNumbers>({0, 0});
     }
-    if (IsNewSubmoduleHeader(line))
+    if (is_new)
       pending_entry_.new_submodule = true;
   } else if (line.starts_with("* Unmerged path ")) {
     bool was_pending = has_pending_entry_;
