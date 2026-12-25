@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -154,21 +155,6 @@ std::vector<HANDLE> OpenGitDescendants(HANDLE root, DWORD root_pid) {
     DWORD pid;
     DWORD parent_pid;
   };
-  std::vector<Git> gits;
-  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  if (snapshot == INVALID_HANDLE_VALUE) {
-    DLOG(0) << "CreateToolhelp32Snapshot failed: " << GetLastError();
-    return {};
-  }
-  PROCESSENTRY32W entry = {};
-  entry.dwSize = sizeof(entry);
-  for (BOOL more = Process32FirstW(snapshot, &entry); more;
-       more = Process32NextW(snapshot, &entry)) {
-    if (_wcsicmp(entry.szExeFile, L"git.exe") == 0)
-      gits.push_back({entry.th32ProcessID, entry.th32ParentProcessID});
-  }
-  CloseHandle(snapshot);
-
   std::vector<HANDLE> found;
   // Opened processes that aren't killed, e.g. those that have exited. Their
   // children are still looked for.
@@ -177,31 +163,74 @@ std::vector<HANDLE> OpenGitDescendants(HANDLE root, DWORD root_pid) {
   // Their handles stay open, so their pids aren't reused meanwhile.
   std::vector<std::pair<DWORD, ULONGLONG>> parents = {
       {root_pid, CreationTime(root)}};
-  for (size_t i = 0; i < parents.size(); ++i) {
-    auto [parent_pid, parent_creation] = parents[i];
-    std::erase_if(gits, [&](const Git& git) {
-      if (git.parent_pid != parent_pid)
-        return false;
-      HANDLE process = OpenProcess(kKillAccess, FALSE, git.pid);
-      if (!process)
-        return false;
-      // Pids are reused. Not a process that got the pid of one in the
-      // snapshot that exited since: then its parent is another process. Nor
-      // a process started before the parent, whose own parent had the same
-      // pid and exited.
-      ULONGLONG creation = CreationTime(process);
-      if (ParentPid(process) != parent_pid || creation == 0 ||
-          creation < parent_creation) {
-        CloseHandle(process);
-        return false;
-      }
-      parents.emplace_back(git.pid, creation);
-      if (!HasExited(process) && IsGit(process))
-        found.push_back(process);
-      else
-        not_killed.push_back(process);
-      return true;
-    });
+  // Pids already opened. A later pass must not reopen them, and must not take
+  // a pid that got reused for a new child as one.
+  std::set<DWORD> opened;
+  opened.insert(root_pid);
+
+  // The root starts the git.exe that does the work only just after it is
+  // created, and a CreateToolhelp32Snapshot() is a single instant: one taken
+  // before that child exists misses it, and the child then outlives the kill
+  // still holding the index lock. So take snapshots again until a whole pass
+  // over the parents finds no new git descendant. The first pass always runs;
+  // a child that shows up right after it is caught by the next pass.
+  constexpr int kMaxPasses = 4;
+  for (int pass = 0; pass < kMaxPasses; ++pass) {
+    std::vector<Git> gits;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+      DLOG(0) << "CreateToolhelp32Snapshot failed: " << GetLastError();
+      break;
+    }
+    PROCESSENTRY32W entry = {};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Process32FirstW(snapshot, &entry); more;
+         more = Process32NextW(snapshot, &entry)) {
+      if (_wcsicmp(entry.szExeFile, L"git.exe") == 0)
+        gits.push_back({entry.th32ProcessID, entry.th32ParentProcessID});
+    }
+    CloseHandle(snapshot);
+
+    bool found_new = false;
+    for (size_t i = 0; i < parents.size(); ++i) {
+      auto [parent_pid, parent_creation] = parents[i];
+      std::erase_if(gits, [&](const Git& git) {
+        if (git.parent_pid != parent_pid)
+          return false;
+        if (opened.count(git.pid))
+          return false;  // opened in an earlier pass
+        HANDLE process = OpenProcess(kKillAccess, FALSE, git.pid);
+        if (!process)
+          return false;  // a later pass may still catch it
+        // Pids are reused. Not a process that got the pid of one in the
+        // snapshot that exited since: then its parent is another process. Nor
+        // a process started before the parent, whose own parent had the same
+        // pid and exited.
+        ULONGLONG creation = CreationTime(process);
+        if (ParentPid(process) != parent_pid || creation == 0 ||
+            creation < parent_creation) {
+          CloseHandle(process);
+          return true;  // not a child of this parent; drop it
+        }
+        opened.insert(git.pid);
+        parents.emplace_back(git.pid, creation);
+        if (!HasExited(process) && IsGit(process)) {
+          found.push_back(process);
+          found_new = true;
+        } else {
+          not_killed.push_back(process);
+          found_new = true;  // its children are still worth looking for
+        }
+        return true;
+      });
+    }
+    // A pass that finds nothing new means the tree is as complete as the last
+    // snapshot shows, and more passes would only re-check what is already
+    // open. But never stop after the first pass: the child is created right
+    // after the root, so a first pass that finds nothing may simply be too
+    // early. The second pass gives it time to show up.
+    if (!found_new && pass >= 1)
+      break;
   }
   CloseAll(not_killed);
   return found;
