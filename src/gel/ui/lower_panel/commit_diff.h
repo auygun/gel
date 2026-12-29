@@ -51,6 +51,14 @@ class CommitDiff : public LowerPanel::View,
     virtual void OnDiffRefreshRequested() = 0;
     virtual bool HasDiffPathFilter() const = 0;
     virtual void OnNavigateToCommit(const std::string& commit) = 0;
+    // Stages |patch|, a "git apply --cached" patch built from the shown
+    // unstaged diff.
+    virtual void OnStageDiffPatch(std::string patch) = 0;
+    // Unstages |patch|, a "git apply --cached --reverse" patch built from the
+    // shown staged diff.
+    virtual void OnUnstageDiffPatch(std::string patch) = 0;
+    // See DiffContent::Delegate::IsGitCommandBusy().
+    virtual bool IsGitCommandBusy() const = 0;
     // See FileList::Delegate::OnSearchTouchingPaths().
     virtual void OnSearchTouchingPaths(
         const std::vector<std::string>& paths) = 0;
@@ -128,6 +136,9 @@ class CommitDiff : public LowerPanel::View,
                         int parent) final;
   void OnBlameSearchCancel() final;
   void OnNavigateToCommit(const std::string& commit) final;
+  void OnStageDiffPatch(std::string patch) final;
+  void OnUnstageDiffPatch(std::string patch) final;
+  bool IsGitCommandBusy() const final;
 
   void RenderOverlayControls();
 

@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <span>
 #include <string>
@@ -16,6 +17,7 @@
 
 #include "gel/commands/git_diff.h"
 #include "gel/persistent_settings.h"
+#include "gel/ui/lower_panel/diff_staging.h"
 #include "gel/ui/modules/links.h"
 #include "gel/ui/style.h"
 #include "gel/ui/syntax_highlight.h"
@@ -23,28 +25,6 @@
 #include "third_party/imgui/imgui/imgui.h"
 
 namespace {
-
-// Binary search for the last file whose start_line <= line.
-int FindFileForLine(std::span<const FileEntry> files, int line) {
-  auto it = std::upper_bound(files.begin(), files.end(), line,
-                             [](int l, const FileEntry& f) {
-                               return l < static_cast<int>(f.start_line);
-                             });
-  return it != files.begin()
-             ? static_cast<int>(std::distance(files.begin(), it) - 1)
-             : -1;
-}
-
-// Binary search for the last hunk whose start_line <= line.
-int FindHunkForLine(std::span<const HunkEntry> hunks, int line) {
-  auto it = std::upper_bound(hunks.begin(), hunks.end(), line,
-                             [](int l, const HunkEntry& h) {
-                               return l < static_cast<int>(h.start_line);
-                             });
-  return it != hunks.begin()
-             ? static_cast<int>(std::distance(hunks.begin(), it) - 1)
-             : -1;
-}
 
 bool IsConflictStart(const std::string& line) {
   return line.starts_with("++<<<<<<<");
@@ -579,6 +559,29 @@ void DiffContent::OnTextSelected(const std::string& text) {
 void DiffContent::OnRightClick(int line_index, int char_offset) {
   ctx_menu_char_ = char_offset;
   delegate_.OnBlameSearchCancel();
+  // Build the context menu's staging and unstaging patches now, once: the
+  // menu redraws every frame while it is open, and the diff it was opened on
+  // does not change under it. A diff still streaming in has incomplete hunks,
+  // whose patches would stage or unstage a truncated change. Which set the
+  // menu shows depends on the side selected, checked when it is drawn.
+  stage_hunk_patch_.clear();
+  stage_lines_patch_.clear();
+  unstage_hunk_patch_.clear();
+  unstage_lines_patch_.clear();
+  if (!git_diff_.busy()) {
+    int sel_first = -1, sel_last = -1;
+    bool has_selection =
+        text_viewer_.GetSelectionLineRange(sel_first, sel_last);
+    stage_hunk_patch_ = BuildStageHunkPatch(git_diff_, line_index);
+    stage_lines_patch_ =
+        has_selection ? BuildStageLinesPatch(git_diff_, sel_first, sel_last)
+                      : BuildStageLinesPatch(git_diff_, line_index, line_index);
+    unstage_hunk_patch_ = BuildUnstageHunkPatch(git_diff_, line_index);
+    unstage_lines_patch_ =
+        has_selection
+            ? BuildUnstageLinesPatch(git_diff_, sel_first, sel_last)
+            : BuildUnstageLinesPatch(git_diff_, line_index, line_index);
+  }
 }
 
 bool DiffContent::OnCtrlClick(int line_index, int char_offset) {
@@ -912,6 +915,44 @@ void DiffContent::OnContextMenu(int line_index) {
                       origin.has_value()) &&
       origin) {
     delegate_.OnRunGitGuiBlame(origin->file, origin->line, origin->parent);
+  }
+
+  // Staging the unstaged changes into the commit, as git-gui's diff popup
+  // does. The patches were built on the right-click that opened the menu;
+  // an empty one leaves the item out.
+  if (delegate_.CanStageDiff() && !delegate_.IsGitCommandBusy() &&
+      delegate_.IsUnstagedSelected() &&
+      (!stage_hunk_patch_.empty() || !stage_lines_patch_.empty())) {
+    ImGui::Separator();
+    if (!stage_hunk_patch_.empty() && ImGui::MenuItem("Stage hunk for commit"))
+      delegate_.OnStageDiffPatch(std::move(stage_hunk_patch_));
+    if (!stage_lines_patch_.empty()) {
+      int sel_first = -1, sel_last = -1;
+      bool has_selection =
+          text_viewer_.GetSelectionLineRange(sel_first, sel_last);
+      if (ImGui::MenuItem(has_selection ? "Stage lines for commit"
+                                        : "Stage line for commit"))
+        delegate_.OnStageDiffPatch(std::move(stage_lines_patch_));
+    }
+  }
+
+  // Unstaging the staged changes out of the commit, the mirror of the above,
+  // on the staged diff's side. The patches were built on the right-click that
+  // opened the menu; an empty one leaves the item out.
+  if (!delegate_.IsGitCommandBusy() && delegate_.IsStagedSelected() &&
+      (!unstage_hunk_patch_.empty() || !unstage_lines_patch_.empty())) {
+    ImGui::Separator();
+    if (!unstage_hunk_patch_.empty() &&
+        ImGui::MenuItem("Unstage hunk from commit"))
+      delegate_.OnUnstageDiffPatch(std::move(unstage_hunk_patch_));
+    if (!unstage_lines_patch_.empty()) {
+      int sel_first = -1, sel_last = -1;
+      bool has_selection =
+          text_viewer_.GetSelectionLineRange(sel_first, sel_last);
+      if (ImGui::MenuItem(has_selection ? "Unstage lines from commit"
+                                        : "Unstage line from commit"))
+        delegate_.OnUnstageDiffPatch(std::move(unstage_lines_patch_));
+    }
   }
 }
 

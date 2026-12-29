@@ -107,6 +107,11 @@ class TextViewer {
   // Scrolls to and highlights the given line with selection background.
   void HighlightLine(int line);
 
+  // Returns the current selection as an inclusive line range, or false if
+  // there is none. The range covers whole lines. Valid while Update() runs,
+  // e.g. from OnContextMenu().
+  bool GetSelectionLineRange(int& first_line, int& last_line) const;
+
   // Returns true if the user moved the view on the last Update(): mouse wheel,
   // keyboard scrolling, a scrollbar drag, or a jump to a search match. Lets a
   // caller driving the scroll position hand control back once the user takes

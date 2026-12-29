@@ -998,3 +998,20 @@ void TextViewer::HighlightLine(int line) {
   highlight_line_ = line;
   scroll_to_highlight_ = true;
 }
+
+bool TextViewer::GetSelectionLineRange(int& first_line, int& last_line) const {
+  if (sel_start_line_ < 0)
+    return false;
+  int s_line = sel_start_line_, s_char = sel_start_char_;
+  int e_line = sel_end_line_, e_char = sel_end_char_;
+  if (s_line > e_line || (s_line == e_line && s_char > e_char)) {
+    std::swap(s_line, e_line);
+    std::swap(s_char, e_char);
+  }
+  // A click leaves the cursor at a single position, which is not a selection.
+  if (s_line == e_line && s_char == e_char)
+    return false;
+  first_line = s_line;
+  last_line = e_line;
+  return true;
+}

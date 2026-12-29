@@ -17,6 +17,8 @@ struct ImVec2;
 class OverlayToolbar {
  public:
   static float ButtonSize();
+  // The toolbar's height: a button plus the padding around it.
+  static float Height();
   static float HalfButtonWidth();
   // Between items, and between the toolbar and the panel's edges.
   static float Spacing();

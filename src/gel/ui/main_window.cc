@@ -52,9 +52,11 @@ MainWindow::MainWindow(GraphicsDelegate& graphics_delegate,
               toolbar_.UpdateHeadStatus();
               if (!browsing_specific_ref_)
                 git_status_.Run();
+              commit_window_.RefreshStatus();
             } else if (scope == RefreshScope::kLocal) {
               if (!browsing_specific_ref_)
                 git_status_.Run();
+              commit_window_.RefreshStatus();
               RerunDiff();
               ReloadTreeSource();
             } else if (scope == RefreshScope::kReset) {
@@ -122,6 +124,13 @@ MainWindow::MainWindow(GraphicsDelegate& graphics_delegate,
                         popup_modal_.ShowConfirmation(title, message,
                                                       std::move(on_confirm));
                       }),
+      commit_window_(
+          *this,
+          runner_,
+          git_repo_,
+          settings_,
+          [this](bool b) { on_busy_changed_(b); },
+          main_thread_busy_),
       blame_lookup_(
           commit_history_,
           commit_diff_,
@@ -246,6 +255,7 @@ void MainWindow::Initialize(const CommandLine& command_line) {
     git_log_.SetPathFilter(path_filter);
     git_diff_.SetPathFilter(path_filter);
     git_status_.SetPathFilter(path_filter);
+    commit_window_.SetStatusPathFilter(path_filter);
   }
 
   SetRevisionRange(command_line.GetArgs());
@@ -278,6 +288,7 @@ void MainWindow::Refresh() {
   ref_decorations_.Run();
   if (!browsing_specific_ref_)
     git_status_.Run();
+  commit_window_.RefreshStatus();
   // For real commits the diff self-heal in MergeWorkerData() will detect the
   // selection/diff mismatch and re-trigger automatically. Synthetic rows
   // (unstaged/staged) keep the same identity across refreshes, so the
@@ -562,6 +573,8 @@ MainWindow::UpdateResult MainWindow::Update(float delta_time,
     help_modal_.Update(window_focused_);
     console_window_.Update(window_focused_);
 
+    commit_window_.Update(window_focused_);
+
     std::erase_if(image_diff_viewers_,
                   [](const auto& v) { return !v->IsOpen(); });
     for (auto& viewer : image_diff_viewers_)
@@ -621,6 +634,10 @@ void MainWindow::HandleKeyboardShortcuts() {
     pending_style_ = std::make_tuple(settings_.style, settings_.layout,
                                      settings_.font_scale);
   }
+
+  if (ImGui::GetIO().KeyCtrl && !settings_modal_.IsOpen() &&
+      ImGui::IsKeyPressed(ImGuiKey_B))
+    commit_window_.Toggle();
 
   if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Q))
     RequestExit();
@@ -723,6 +740,7 @@ void MainWindow::OnResetToCommit(std::string commit) {
   // disabled instead, until the user refreshes.
   commit_history_.SetResetTarget(std::move(commit));
   git_status_.Run();
+  commit_window_.RefreshStatus();
   // The checked-out branch's label moves to the commit.
   ref_decorations_.Run();
   // The synthetic rows keep their identity, so the diff self-heal won't
@@ -776,6 +794,31 @@ void MainWindow::OnBlameSearchCancel() {
 
 void MainWindow::OnNavigateToCommit(const std::string& commit) {
   SelectCommitByHash(commit);
+}
+
+void MainWindow::OnStageDiffPatch(std::string patch) {
+  // Keep the view where it is across the diff's rerun once the changes are
+  // staged. --unidiff-zero takes the context-free hunks a zero-context diff
+  // produces, and --whitespace=nowarn skips the patch's own whitespace
+  // errors, as git-gui does.
+  commit_diff_.CaptureScrollAnchor();
+  runner_.Run({"apply", "--cached", "--whitespace=nowarn", "--unidiff-zero"},
+              RefreshScope::kLocal, {}, {}, std::move(patch));
+}
+
+void MainWindow::OnUnstageDiffPatch(std::string patch) {
+  // Reverses the staged changes back out of the index, keeping the view where
+  // it is across the diff's rerun. The flags match the staging's; --reverse
+  // turns the patch built from the staged diff into the index change that
+  // undoes it.
+  commit_diff_.CaptureScrollAnchor();
+  runner_.Run({"apply", "--cached", "--reverse", "--whitespace=nowarn",
+               "--unidiff-zero"},
+              RefreshScope::kLocal, {}, {}, std::move(patch));
+}
+
+bool MainWindow::IsGitCommandBusy() const {
+  return runner_.IsCommandBusy();
 }
 
 void MainWindow::OnRunGitGuiBlame(const std::string& file,
@@ -921,6 +964,7 @@ bool MainWindow::HasLogPathFilter() const {
 void MainWindow::OnClearPathFilterRequested() {
   git_diff_.ClearPathFilter();
   git_status_.ClearPathFilter();
+  commit_window_.ClearStatusPathFilter();
   if (git_log_.HasPathFilter()) {
     git_log_.ClearPathFilter();
     Refresh();
@@ -933,6 +977,7 @@ void MainWindow::OnClearPathFilterRequested() {
   } else {
     if (!browsing_specific_ref_)
       git_status_.Run();
+    commit_window_.RefreshStatus();
     RerunDiff();
   }
 }
@@ -1061,6 +1106,10 @@ void MainWindow::OnBranchSwitchRequested(const std::string& branch) {
 
 void MainWindow::OnConsoleWindowRequested() {
   console_window_.Toggle();
+}
+
+void MainWindow::OnCommitWindowRequested() {
+  commit_window_.Toggle();
 }
 
 void MainWindow::OnKeepDrawingRequested() {

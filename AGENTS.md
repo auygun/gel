@@ -37,6 +37,30 @@ clang-format -i <files>
 clang-tidy -p out/release <files>
 ```
 
+## Visual Verification
+
+The dev machine is GNOME on Wayland and gel renders natively on Wayland: the
+X11 capture tools can't see that window (root capture fails with `BadMatch`),
+no Wayland screenshot tool is installed (no `grim`, no `gnome-screenshot`),
+and the xdg-desktop-portal Screenshot API never answers a non-interactive
+call. The working recipe:
+
+1. Back up `~/.config/gel/settings.json`, then set `"display_backend":
+   "X11"` — unsetting `WAYLAND_DISPLAY` alone is not enough, GLFW still
+   auto-detects Wayland. For windows that must be open at startup (the commit
+   window, e.g.) set their `*_open` flags too; the startup restore path does
+   not call `Open()`, so state prefilled there is invisible in a restored
+   window.
+2. Launch with
+   `env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE DISPLAY=:0 ./out/<dir>/gel &`.
+3. Find the client window (not the `mutter-x11-frames` one) with
+   `xwininfo -root -tree | grep gel`, then capture it with
+   `import -window <id> /tmp/shot.png` — `import -window root` fails.
+4. Crop and inspect with `magick`; for pixel measurements use
+   `magick ... txt:-` (PIL is not installed).
+5. Clean up with `pkill -x gel` — never `pkill -f <pattern>`, which matches
+   your own shell's command line and kills it — and restore settings.json.
+
 ## Code Style
 
 - `.clang-format`: `BasedOnStyle: Chromium`, `Standard: c++20`

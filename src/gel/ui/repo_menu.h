@@ -30,6 +30,8 @@ class RepoMenu {
     virtual void OnConfirmationRequested(std::string_view title,
                                          std::string message,
                                          std::function<void()> on_confirm) = 0;
+    // Opens or closes the commit window.
+    virtual void OnCommitWindowRequested() = 0;
   };
 
   RepoMenu(Delegate& delegate,

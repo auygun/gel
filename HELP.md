@@ -100,6 +100,13 @@ right-click for the window menu.
   stops on conflicts, the status dot turns yellow and the console opens. Fix
   the files (or use **Run git-gui**), stage them, and press **Continue**, or
   **Abort** to go back. See [Console](#console).
+- **Stage part of a change** -- In the diff of **Unstaged changes**, right-click
+  a hunk and choose **Stage hunk for commit**, or select lines and choose
+  **Stage line for commit** / **Stage lines for commit**, to stage just those
+  changes into the next commit. The diff of **Staged changes** offers the
+  mirror **Unstage hunk from commit** / **Unstage line for commit** /
+  **Unstage lines from commit** to take changes back out of the index. See
+  [Diff](#diff).
 - **Find who changed a line** -- Right-click it in the diff or file view and
   choose **Show origin of this line**. See [Diff](#diff).
 - **Find when code was added or removed** -- Search in **Adding/removing
@@ -433,6 +440,33 @@ Right-click a line:
 
 Both work only on lines that exist in a commit, not on lines added by local
 changes.
+
+Under **Unstaged changes**, the menu also stages changes into the index,
+one commit at a time:
+
+- **Stage hunk for commit** -- Stage the hunk under the line, leaving the rest
+  of the file's change unstaged.
+- **Stage line for commit** / **Stage lines for commit** -- Stage the selected
+  lines, or the line under the cursor when nothing is selected.
+
+Staged lines land in the index as git-gui stages them: a deletion staged on
+its own stays as context, so a replacement's two halves can be staged in turn.
+
+Under **Staged changes**, the menu mirrors this and takes changes back out of
+the index, one commit at a time:
+
+- **Unstage hunk from commit** -- Take the hunk under the line back out of the
+  index, leaving the rest of the file's staged change in place.
+- **Unstage line for commit** / **Unstage lines from commit** -- Take the
+  selected lines, or the line under the cursor when nothing is selected, back
+  out of the index.
+
+Unstaged lines land in the index as git-gui unstages them: an addition left out
+of the selection stays staged, and a deletion left out is left alone, so a
+replacement's two halves can be taken back out in turn. Only modified files are
+unstaged piece by piece; an added, deleted, renamed or copied file is unstaged
+as a whole from the file list.
+
 
 ### Diff Overlay
 

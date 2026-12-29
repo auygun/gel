@@ -4,33 +4,12 @@
 
 #include "gel/ui/upper_panel/commit_modal.h"
 
-#include <filesystem>
-#include <fstream>
-
 #include "base/exec.h"
 #include "gel/git_repo.h"
 #include "gel/ui/git_cmd_runner.h"
 #include "gel/ui/utils.h"
 #include "third_party/imgui/imgui/imgui.h"
 #include "third_party/kaliber/base/thread_pool.h"
-
-namespace {
-
-// Fetch the commit message from git's saved message files.
-// Checks MERGE_MSG and SQUASH_MSG.
-std::string FetchSavedMessage(const std::filesystem::path& git_dir) {
-  for (const auto& name : {"MERGE_MSG", "SQUASH_MSG"}) {
-    std::filesystem::path path = git_dir / name;
-    if (std::filesystem::exists(path)) {
-      std::ifstream stream(path);
-      return std::string(std::istreambuf_iterator<char>(stream),
-                         std::istreambuf_iterator<char>());
-    }
-  }
-  return {};
-}
-
-}  // namespace
 
 CommitModal::CommitModal(GitCmdRunner& runner, GitRepo& git_repo)
     : runner_(runner), git_repo_(git_repo) {}
@@ -44,7 +23,7 @@ void CommitModal::Open(bool amend) {
   base::ThreadPool::Get().PostTaskAndReplyWithResult<std::string>(
       HERE,
       [git_dir = git_repo_.git_dir()]() -> std::string {
-        return FetchSavedMessage(git_dir);
+        return FetchSavedCommitMessage(git_dir);
       },
       [this](std::string msg) {
         if (!msg.empty())

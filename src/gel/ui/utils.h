@@ -6,6 +6,7 @@
 #define GEL_UI_UTILS_H
 
 #include <cstddef>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,11 @@ std::vector<GitPathCommand> BuildGitPathCommands(
     const std::vector<std::string>& paths,
     const std::vector<std::string>& flags = {},
     bool from_file = true);
+
+// Reads git's saved commit message files from |git_dir|, MERGE_MSG first and
+// then SQUASH_MSG, and returns their contents, or an empty string when there
+// are none. Used to prefill a commit message mid-merge or mid-squash.
+std::string FetchSavedCommitMessage(const std::filesystem::path& git_dir);
 
 // Middle-click paste of the primary selection (Linux convention) into an
 // InputText. Call immediately after ImGui::InputText(). Use it on its own where

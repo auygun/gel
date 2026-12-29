@@ -26,7 +26,7 @@ CommitDiff::CommitDiff(Delegate& delegate,
       git_diff_(git_diff),
       file_list_(*this,
                  git_diff,
-                 git_log,
+                 &git_log,
                  runner,
                  settings,
                  std::move(on_confirm)),
@@ -85,6 +85,18 @@ void CommitDiff::OnBlameSearchCancel() {
 
 void CommitDiff::OnNavigateToCommit(const std::string& commit) {
   delegate_.OnNavigateToCommit(commit);
+}
+
+void CommitDiff::OnStageDiffPatch(std::string patch) {
+  delegate_.OnStageDiffPatch(std::move(patch));
+}
+
+void CommitDiff::OnUnstageDiffPatch(std::string patch) {
+  delegate_.OnUnstageDiffPatch(std::move(patch));
+}
+
+bool CommitDiff::IsGitCommandBusy() const {
+  return delegate_.IsGitCommandBusy();
 }
 
 void CommitDiff::HighlightLine(int line) {

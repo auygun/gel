@@ -41,6 +41,19 @@ class DiffContent : public TextViewer::Delegate {
     virtual bool IsStagedSelected() const = 0;
     virtual void OnBlameSearchCancel() = 0;
     virtual void OnNavigateToCommit(const std::string& commit) = 0;
+    // Stages |patch|, a "git apply --cached" patch built from the shown
+    // unstaged diff.
+    virtual void OnStageDiffPatch(std::string patch) = 0;
+    // Unstages |patch|, a "git apply --cached --reverse" patch built from the
+    // shown staged diff.
+    virtual void OnUnstageDiffPatch(std::string patch) = 0;
+    // Whether the context menu offers staging the shown unstaged changes
+    // into the commit through OnStageDiffPatch(). False where the panel does
+    // not rerun the diff the staging changes (the commit window's preview).
+    virtual bool CanStageDiff() const { return true; }
+    // True while a serialized git command runs: the staging items are left
+    // out then, as for the history rows'.
+    virtual bool IsGitCommandBusy() const = 0;
   };
 
   DiffContent(Delegate& delegate,
@@ -178,6 +191,17 @@ class DiffContent : public TextViewer::Delegate {
 
   int auto_selected_file_ = -1;
   int ctx_menu_char_ = 0;
+
+  // The "git apply --cached" patches the context menu's staging items run,
+  // built on the right-click that opens the menu. Empty when the item has
+  // nothing to stage, which leaves it out of the menu.
+  std::string stage_hunk_patch_;
+  std::string stage_lines_patch_;
+  // The "git apply --cached --reverse" patches the context menu's unstaging
+  // items run, built like the staging ones. Empty when the item has nothing
+  // to unstage, which leaves it out of the menu.
+  std::string unstage_hunk_patch_;
+  std::string unstage_lines_patch_;
 
   // Last line reported at the top of the viewport, kept across reloads so a
   // scroll anchor can still be captured while the viewer reports no position.

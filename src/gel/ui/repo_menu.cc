@@ -153,6 +153,12 @@ void RepoMenu::Render(bool& any_toolbar_hovered, bool tooltip_suppressed) {
     busy_reason = "A " + task +
                   " is in progress: continue or abort it in the console (F7)";
   }
+
+  if (ImGui::MenuItem("Commit...", "Ctrl+B"))
+    delegate_.OnCommitWindowRequested();
+  tooltip("Stage, unstage and commit changes, git-gui style");
+  ImGui::Separator();
+
   const std::vector<std::string>& remotes = ref_decorations_.remotes();
   // Known once "git remote" has listed them, so nothing is disabled before.
   bool no_remotes = ref_decorations_.remotes_known() && remotes.empty();

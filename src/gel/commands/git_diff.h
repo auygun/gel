@@ -5,10 +5,12 @@
 #ifndef GEL_COMMANDS_GIT_DIFF_H
 #define GEL_COMMANDS_GIT_DIFF_H
 
+#include <algorithm>
 #include <atomic>
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -86,7 +88,40 @@ struct FileEntry {
   bool new_submodule = false;
 };
 
-class GitDiff final : public Git {
+// Binary search for the last file whose start_line <= line.
+inline int FindFileForLine(std::span<const FileEntry> files, int line) {
+  auto it = std::upper_bound(files.begin(), files.end(), line,
+                             [](int l, const FileEntry& f) {
+                               return l < static_cast<int>(f.start_line);
+                             });
+  return it != files.begin()
+             ? static_cast<int>(std::distance(files.begin(), it) - 1)
+             : -1;
+}
+
+// Binary search for the last hunk whose start_line <= line.
+inline int FindHunkForLine(std::span<const HunkEntry> hunks, int line) {
+  auto it = std::upper_bound(hunks.begin(), hunks.end(), line,
+                             [](int l, const HunkEntry& h) {
+                               return l < static_cast<int>(h.start_line);
+                             });
+  return it != hunks.begin()
+             ? static_cast<int>(std::distance(hunks.begin(), it) - 1)
+             : -1;
+}
+
+// The read-only view of a diff's file list a file list UI renders (see
+// ui/lower_panel/file_list.h): the changed files, plus the diff content for
+// looking up a commit's parents. GitDiff is the main source; the local
+// changes, adapted from git status, feed the same UI through this.
+class FileListSource {
+ public:
+  virtual ~FileListSource() = default;
+  virtual std::span<const FileEntry> GetFileList() const = 0;
+  virtual std::span<const std::string> GetDiffContent() const = 0;
+};
+
+class GitDiff final : public Git, public FileListSource {
  public:
   explicit GitDiff(std::function<void(bool)> busy_callback);
   ~GitDiff() final;
@@ -141,11 +176,11 @@ class GitDiff final : public Git {
   bool IsLastRunUnstaged() const { return last_run_mode_ == Mode::kUnstaged; }
   bool IsLastRunStaged() const { return last_run_mode_ == Mode::kStaged; }
 
-  std::span<const std::string> GetDiffContent() const {
+  std::span<const std::string> GetDiffContent() const final {
     return buffers_.data<std::string>();
   }
 
-  std::span<const FileEntry> GetFileList() const {
+  std::span<const FileEntry> GetFileList() const final {
     return buffers_.data<FileEntry>();
   }
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <string_view>
 
@@ -94,6 +95,18 @@ std::vector<GitPathCommand> BuildGitPathCommands(
     cost += arg_cost;
   }
   return cmds;
+}
+
+std::string FetchSavedCommitMessage(const std::filesystem::path& git_dir) {
+  for (const auto& name : {"MERGE_MSG", "SQUASH_MSG"}) {
+    std::filesystem::path path = git_dir / name;
+    if (std::filesystem::exists(path)) {
+      std::ifstream stream(path);
+      return std::string(std::istreambuf_iterator<char>(stream),
+                         std::istreambuf_iterator<char>());
+    }
+  }
+  return {};
 }
 
 void RenderColoredLine(const ColoredLine& line) {

@@ -76,6 +76,21 @@ class PersistentSettings {
   bool console_window_open = false;
   bool console_window_collapsed = false;
 
+  int commit_window_x = -1;
+  int commit_window_y = -1;
+  int commit_window_width = -1;
+  int commit_window_height = -1;
+  bool commit_window_open = false;
+  bool commit_window_collapsed = false;
+  // Width of the commit window's file-tree pane, as dragged.
+  float commit_window_pane_width = 300.0f;
+  // The commit window's file lists as directory trees instead of flat lists,
+  // independent of the main window's file_list_tree.
+  bool commit_window_file_list_tree = false;
+  // The commit window's diff preview lines of context, independent of the
+  // main window's context_lines.
+  int commit_window_context_lines = 3;
+
   int context_lines = 3;
   MergeDiffMode merge_diff_mode = MergeDiffMode::kCombined;
   float upper_panel_height = 300.0f;

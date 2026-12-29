@@ -24,6 +24,10 @@ float OverlayToolbar::ButtonSize() {
   return ImGui::GetFrameHeight();
 }
 
+float OverlayToolbar::Height() {
+  return ButtonSize() + Padding().y * 2.0f;
+}
+
 float OverlayToolbar::HalfButtonWidth() {
   return ImGui::CalcTextSize("+").x + ImGui::GetStyle().FramePadding.x * 2;
 }
@@ -70,7 +74,7 @@ void OverlayToolbar::Begin(const char* id,
   ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, 0));
   ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
-  ImVec2 size(width, ButtonSize() + pad.y * 2);
+  ImVec2 size(width, Height());
   ImGui::BeginChild(id, size, ImGuiChildFlags_None);
   ImGui::PopStyleColor();
 

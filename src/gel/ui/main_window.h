@@ -21,6 +21,7 @@
 #include "gel/persistent_settings.h"
 #include "gel/ref_decorations.h"
 #include "gel/ui/commit_search.h"
+#include "gel/ui/commit_window.h"
 #include "gel/ui/directory_browser.h"
 #include "gel/ui/git_cmd_runner.h"
 #include "gel/ui/git_console_window.h"
@@ -53,7 +54,8 @@ class MainWindow final : public CommitHistory::Delegate,
                          public Toolbar::Delegate,
                          public TitleBar::Delegate,
                          public DirectoryBrowser::Delegate,
-                         public HelpModal::Delegate {
+                         public HelpModal::Delegate,
+                         public CommitWindow::Delegate {
  public:
   MainWindow(GraphicsDelegate& graphics_delegate,
              eng::Platform& platform,
@@ -130,6 +132,7 @@ class MainWindow final : public CommitHistory::Delegate,
   SettingsModal settings_modal_;
   HelpModal help_modal_;
   GitConsoleWindow console_window_;
+  CommitWindow commit_window_;
   std::vector<std::unique_ptr<ImageDiffViewer>> image_diff_viewers_;
   int next_image_diff_id_ = 0;
 
@@ -229,6 +232,9 @@ class MainWindow final : public CommitHistory::Delegate,
   void OnDiffRefreshRequested() final;
   bool HasDiffPathFilter() const final;
   void OnNavigateToCommit(const std::string& commit) final;
+  void OnStageDiffPatch(std::string patch) final;
+  void OnUnstageDiffPatch(std::string patch) final;
+  bool IsGitCommandBusy() const final;
   void OnSearchTouchingPaths(const std::vector<std::string>& paths) final;
 
   // CommitTree::Delegate and HelpModal::Delegate implementation
@@ -256,6 +262,8 @@ class MainWindow final : public CommitHistory::Delegate,
   LowerView GetLowerView() const final;
   void OnBranchSwitchRequested(const std::string& branch) final;
   void OnConsoleWindowRequested() final;
+  // RepoMenu::Delegate, also.
+  void OnCommitWindowRequested() final;
   void OnKeepDrawingRequested() final;
   bool IsDiffSearchShown() const final;
   bool IsDiffSearchFocused() const final;

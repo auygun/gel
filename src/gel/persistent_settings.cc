@@ -201,6 +201,31 @@ void PersistentSettings::Load() {
   if (j.contains("console_window_collapsed") &&
       j["console_window_collapsed"].is_boolean())
     console_window_collapsed = j["console_window_collapsed"].get<bool>();
+  if (j.contains("commit_window_x") && j["commit_window_x"].is_number_integer())
+    commit_window_x = j["commit_window_x"].get<int>();
+  if (j.contains("commit_window_y") && j["commit_window_y"].is_number_integer())
+    commit_window_y = j["commit_window_y"].get<int>();
+  if (j.contains("commit_window_width") &&
+      j["commit_window_width"].is_number_integer())
+    commit_window_width = j["commit_window_width"].get<int>();
+  if (j.contains("commit_window_height") &&
+      j["commit_window_height"].is_number_integer())
+    commit_window_height = j["commit_window_height"].get<int>();
+  if (j.contains("commit_window_open") && j["commit_window_open"].is_boolean())
+    commit_window_open = j["commit_window_open"].get<bool>();
+  if (j.contains("commit_window_collapsed") &&
+      j["commit_window_collapsed"].is_boolean())
+    commit_window_collapsed = j["commit_window_collapsed"].get<bool>();
+  if (j.contains("commit_window_pane_width") &&
+      j["commit_window_pane_width"].is_number())
+    commit_window_pane_width = j["commit_window_pane_width"].get<float>();
+  if (j.contains("commit_window_file_list_tree") &&
+      j["commit_window_file_list_tree"].is_boolean())
+    commit_window_file_list_tree =
+        j["commit_window_file_list_tree"].get<bool>();
+  if (j.contains("commit_window_context_lines") &&
+      j["commit_window_context_lines"].is_number_integer())
+    commit_window_context_lines = j["commit_window_context_lines"].get<int>();
   if (j.contains("upper_panel_height") && j["upper_panel_height"].is_number())
     upper_panel_height = j["upper_panel_height"].get<float>();
   // Before the views shared the side pane, it was the diff view's file list.
@@ -365,6 +390,7 @@ void PersistentSettings::Load() {
   if (window_height != -1)
     window_height = std::clamp(window_height, 240, 4320);
   context_lines = std::max(context_lines, 0);
+  commit_window_context_lines = std::max(commit_window_context_lines, 0);
   chart_style = static_cast<ChartStyle>(
       std::clamp(static_cast<int>(chart_style), 0,
                  static_cast<int>(ChartStyle::kCount) - 1));
@@ -411,6 +437,15 @@ void PersistentSettings::Save() {
   j["console_window_height"] = console_window_height;
   j["console_window_open"] = console_window_open;
   j["console_window_collapsed"] = console_window_collapsed;
+  j["commit_window_x"] = commit_window_x;
+  j["commit_window_y"] = commit_window_y;
+  j["commit_window_width"] = commit_window_width;
+  j["commit_window_height"] = commit_window_height;
+  j["commit_window_open"] = commit_window_open;
+  j["commit_window_collapsed"] = commit_window_collapsed;
+  j["commit_window_pane_width"] = commit_window_pane_width;
+  j["commit_window_file_list_tree"] = commit_window_file_list_tree;
+  j["commit_window_context_lines"] = commit_window_context_lines;
   j["context_lines"] = context_lines;
   j["merge_diff_mode"] = GetMergeDiffModeName(merge_diff_mode);
   j["upper_panel_height"] = upper_panel_height;

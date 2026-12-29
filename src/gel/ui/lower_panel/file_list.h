@@ -13,8 +13,8 @@
 #include "gel/ui/modules/path_tree.h"
 #include "third_party/imgui/imgui/imgui.h"
 
+class FileListSource;
 class GitCmdRunner;
-class GitDiff;
 class GitLog;
 class PersistentSettings;
 struct FileEntry;
@@ -51,9 +51,12 @@ class FileList {
                                              const std::string& message,
                                              std::function<void()> on_confirm)>;
 
+  // |git_log| decorates the commit menu's parent items with the subjects from
+  // the loaded history; null when the list never shows them, as with the
+  // commit window's local lists.
   FileList(Delegate& delegate,
-           GitDiff& git_diff,
-           GitLog& git_log,
+           FileListSource& source,
+           GitLog* git_log,
            GitCmdRunner& runner,
            PersistentSettings& settings,
            ConfirmCallback on_confirm);
@@ -80,6 +83,11 @@ class FileList {
   // Expands or collapses all directories of the tree view, including ones
   // that arrive later, in this and other commits.
   void SetAllDirsOpen(bool open);
+
+  // Overrides the tree/list view flag this list reads, for hosts that keep
+  // their own setting (the commit window). Defaults to
+  // settings.file_list_tree.
+  void set_tree_view_flag(const bool* flag) { tree_view_flag_ = flag; }
 
   void Reset();
 
@@ -118,10 +126,12 @@ class FileList {
   void SyncTree(std::span<const FileEntry> files);
 
   Delegate& delegate_;
-  GitDiff& git_diff_;
-  GitLog& git_log_;
+  FileListSource& source_;
+  GitLog* git_log_;
   GitCmdRunner& runner_;
   PersistentSettings& settings_;
+  // The tree/list view flag, which the host may point elsewhere.
+  const bool* tree_view_flag_;
   ConfirmCallback on_confirm_;
 
   std::vector<std::string> GetSelectedPaths(bool include_old_paths = false);

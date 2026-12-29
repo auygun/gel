@@ -50,16 +50,17 @@ void RunChain(GitCmdRunner& runner,
 }  // namespace
 
 FileList::FileList(Delegate& delegate,
-                   GitDiff& git_diff,
-                   GitLog& git_log,
+                   FileListSource& source,
+                   GitLog* git_log,
                    GitCmdRunner& runner,
                    PersistentSettings& settings,
                    ConfirmCallback on_confirm)
     : delegate_(delegate),
-      git_diff_(git_diff),
+      source_(source),
       git_log_(git_log),
       runner_(runner),
       settings_(settings),
+      tree_view_flag_(&settings.file_list_tree),
       on_confirm_(std::move(on_confirm)) {}
 
 void FileList::Reset() {
@@ -73,8 +74,8 @@ std::vector<std::string> FileList::GetCommitParents(
   // Taken from the diff header rather than the log, whose parents are
   // rewritten when a path filter is active.
   std::vector<std::string> parents;
-  auto files = git_diff_.GetFileList();
-  auto content = git_diff_.GetDiffContent();
+  auto files = source_.GetFileList();
+  auto content = source_.GetDiffContent();
   // The diff may still show the previously selected commit.
   if (files.empty() || files[0].status != FileStatus::kCommit ||
       content.empty() || content[0] != "commit " + commit)
@@ -90,7 +91,8 @@ std::vector<std::string> FileList::GetCommitParents(
 }
 
 int FileList::ParentMenuItems(const std::vector<std::string>& parents) const {
-  auto commits = git_log_.GetCommits();
+  std::span<const GitLog::CommitInfo> commits =
+      git_log_ ? git_log_->GetCommits() : std::span<const GitLog::CommitInfo>{};
   int picked = 0;
   for (size_t i = 0; i < parents.size(); i++) {
     const std::string& hash = parents[i];
@@ -130,7 +132,7 @@ void FileList::ScrollToSelected() {
 }
 
 std::vector<std::string> FileList::GetSelectedPaths(bool include_old_paths) {
-  auto files = git_diff_.GetFileList();
+  auto files = source_.GetFileList();
   std::vector<std::string> paths;
   auto add = [&](int idx) {
     if (idx < 0 || idx >= static_cast<int>(files.size()))
@@ -153,7 +155,7 @@ std::vector<std::string> FileList::GetSelectedPaths(bool include_old_paths) {
 }
 
 void FileList::PrepareRevert() {
-  auto files = git_diff_.GetFileList();
+  auto files = source_.GetFileList();
   std::vector<std::string> revert_paths;
   std::vector<std::string> clean_paths;
   auto add_file = [&](int idx) {
@@ -196,7 +198,7 @@ void FileList::PrepareRevert() {
 }
 
 void FileList::UnstageSelected() {
-  auto files = git_diff_.GetFileList();
+  auto files = source_.GetFileList();
   std::vector<std::string> added_paths;
   std::vector<std::string> other_paths;
   // A staged type change (e.g. a file replaced by a symlink or a submodule)
@@ -340,7 +342,8 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
   }
   if (selected_file_ != index)
     selected_file_ = index;
-  auto commits = git_log_.GetCommits();
+  std::span<const GitLog::CommitInfo> commits =
+      git_log_ ? git_log_->GetCommits() : std::span<const GitLog::CommitInfo>{};
   int ci = delegate_.GetSelectedCommitIndex();
   bool has_commit = ci >= 0 && ci < static_cast<int>(commits.size());
   // git diff shows an unmerged file as a combined diff, which it never hands
@@ -590,14 +593,14 @@ void FileList::RenderFileRow(std::span<const FileEntry> files,
 }
 
 void FileList::Update(float width) {
-  bool tree = settings_.file_list_tree;
+  bool tree = *tree_view_flag_;
   // Separate windows, so that ImGui's per-window multi-selection state (e.g.
   // the shift+click range anchor, which is a row index) isn't shared between
   // the two views.
   if (ImGui::BeginChild(tree ? "file_tree" : "file_list",
                         ImVec2(width, -FLT_MIN), ImGuiChildFlags_Borders,
                         ImGuiWindowFlags_HorizontalScrollbar)) {
-    auto files = git_diff_.GetFileList();
+    auto files = source_.GetFileList();
     bool is_unstaged = delegate_.IsUnstagedSelected();
     bool is_staged = delegate_.IsStagedSelected();
     bool is_multi = is_unstaged || is_staged;
