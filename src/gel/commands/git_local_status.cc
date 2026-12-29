@@ -7,7 +7,12 @@
 using namespace base;
 
 GitLocalStatus::GitLocalStatus(std::function<void(bool)> busy_callback)
-    : Git(std::move(busy_callback)) {}
+    : Git(std::move(busy_callback)) {
+  // Refresh is triggered rapidly, e.g. by holding F5, and only needs to know
+  // about changes: let git skip the index refresh, which would need
+  // .git/index.lock. Git before 2.15 (2017) ignores the variable.
+  set_environment({{"GIT_OPTIONAL_LOCKS", "0"}});
+}
 
 GitLocalStatus::~GitLocalStatus() {
   TerminateWorkerThread();
