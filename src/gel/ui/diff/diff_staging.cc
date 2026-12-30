@@ -16,10 +16,13 @@
 
 namespace {
 
-// Quotes |path| for a "---"/"+++" patch line when it holds characters git
-// quotes there: a double quote, a backslash, or a control character. The
-// patch parser takes such a line's path up to its end, so spaces and UTF-8
-// need no quoting.
+// Quotes |token| -- a "---"/"+++" patch line's path with its "a/" or "b/"
+// prefix included -- for when it holds characters git quotes there: a double
+// quote, a backslash, or a control character. Git quotes the whole prefixed
+// token, and the patch parser takes such a line's path up to its end, so
+// spaces and UTF-8 need no quoting. The prefix holds no character that needs
+// quoting itself, so quoting the token is the same as quoting the path and
+// wrapping the prefix inside the quotes.
 std::string QuotePatchPath(std::string_view path) {
   if (std::none_of(path.begin(), path.end(), [](char c) {
         unsigned char u = static_cast<unsigned char>(c);
@@ -177,15 +180,17 @@ void AppendStageFileHeader(std::span<const std::string> content,
     patch += '\n';
   }
   // The "---"/"+++" lines the content drops, from the entry's paths. A
-  // deleted or added file's missing side is /dev/null.
+  // deleted or added file's missing side is /dev/null. The "a/"/"b/" prefix
+  // goes inside the quotes: git quotes the whole token, and "git apply"
+  // looks the unquoted name up in the index.
   std::string old_path = !file.old_path.empty() ? file.old_path : file.path;
   patch += "--- ";
   patch += file.status == FileStatus::kAdded ? "/dev/null"
-                                             : "a/" + QuotePatchPath(old_path);
+                                             : QuotePatchPath("a/" + old_path);
   patch += "\n+++ ";
   patch += file.status == FileStatus::kDeleted
                ? "/dev/null"
-               : "b/" + QuotePatchPath(file.path);
+               : QuotePatchPath("b/" + file.path);
   patch += '\n';
 }
 
