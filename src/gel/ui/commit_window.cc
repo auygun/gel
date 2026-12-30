@@ -6,11 +6,14 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <iterator>
+#include <unordered_set>
 #include <utility>
 
 #include "base/exec.h"
 #include "gel/commands/git_diff.h"
 #include "gel/git_repo.h"
+#include "gel/git_version.h"
 #include "gel/persistent_settings.h"
 #include "gel/ui/git_cmd_runner.h"
 #include "gel/ui/icons.h"
@@ -21,6 +24,17 @@
 #include "third_party/kaliber/base/thread_pool.h"
 
 namespace {
+
+// Runs |cmds| as one chain (see BuildGitPathCommands()).
+void RunChain(GitCmdRunner& runner,
+              std::vector<GitPathCommand> cmds,
+              RefreshScope scope) {
+  if (cmds.empty() || !runner.Run(std::move(cmds[0].args), scope, {}, {},
+                                  std::move(cmds[0].stdin_data)))
+    return;
+  for (size_t i = 1; i < cmds.size(); ++i)
+    runner.RunNext(std::move(cmds[i].args), std::move(cmds[i].stdin_data));
+}
 
 // Maps a porcelain status character to the diff view's file status, so the
 // commit window's lists show the same letters and colors as the main window's
@@ -258,19 +272,14 @@ CommitWindow::SideList::SideList(bool unstaged,
                                  PersistentSettings& settings)
     : unstaged_(unstaged),
       delegate_(delegate),
+      runner_(runner),
       list_(*this,
             *this,
             // The local lists never show the commit menu, so there is no log
             // to decorate its parent items with.
             nullptr,
             runner,
-            settings,
-            [&delegate](const std::string& title,
-                        const std::string& message,
-                        std::function<void()> on_confirm) {
-              delegate.OnConfirmationRequested(title, message,
-                                               std::move(on_confirm));
-            }) {
+            settings) {
   // The commit window keeps its own tree/list view flag, not the main
   // window's.
   list_.set_tree_view_flag(&settings.commit_window_file_list_tree);
@@ -293,6 +302,117 @@ void CommitWindow::SideList::Sync(
 
 std::span<const FileEntry> CommitWindow::SideList::GetFileList() const {
   return entries_;
+}
+
+// Staging
+
+void CommitWindow::SideList::StageSelected() {
+  auto paths = list_.GetSelectedPaths();
+  if (paths.empty())
+    return;
+  RunChain(runner_, BuildGitPathCommands("add", paths), RefreshScope::kLocal);
+}
+
+void CommitWindow::SideList::RevertSelected() {
+  std::vector<std::string> revert_paths;
+  std::vector<std::string> clean_paths;
+  for (int idx : list_.GetSelectedFileIndices()) {
+    if (idx < 0 || idx >= static_cast<int>(entries_.size()))
+      continue;
+    if (entries_[idx].status == FileStatus::kAdded)
+      clean_paths.push_back(entries_[idx].path);
+    else
+      revert_paths.push_back(entries_[idx].path);
+  }
+  if (revert_paths.empty() && clean_paths.empty())
+    return;
+  delegate_.OnConfirmationRequested(
+      "Revert Changes?",
+      "Revert selected files? Uncommitted changes will be lost.",
+      [this, rp = std::move(revert_paths), cp = std::move(clean_paths)]() {
+        std::vector<GitPathCommand> cmds;
+        if (!cp.empty()) {
+          // git clean takes no --pathspec-from-file.
+          cmds = BuildGitPathCommands("clean", cp, {"-f"},
+                                      /*from_file=*/false);
+        }
+        if (!rp.empty()) {
+          auto co = BuildGitPathCommands("checkout", rp);
+          cmds.insert(cmds.end(), std::make_move_iterator(co.begin()),
+                      std::make_move_iterator(co.end()));
+        }
+        RunChain(runner_, std::move(cmds), RefreshScope::kLocal);
+      });
+}
+
+void CommitWindow::SideList::UnstageSelected() {
+  std::vector<std::string> added_paths;
+  std::vector<std::string> other_paths;
+  // A staged type change (e.g. a file replaced by a symlink or a submodule)
+  // is diffed as a deletion and an addition of the same path. That path is
+  // in HEAD, the deletion tells, so its addition is unstaged by restoring
+  // it from HEAD like any other change.
+  std::unordered_set<std::string_view> head_paths;
+  for (const auto& f : entries_) {
+    if (f.status == FileStatus::kDeleted ||
+        (f.status == FileStatus::kSubmodule && !f.new_submodule))
+      head_paths.insert(f.path);
+  }
+  for (int idx : list_.GetSelectedFileIndices()) {
+    if (idx < 0 || idx >= static_cast<int>(entries_.size()))
+      continue;
+    const FileEntry& f = entries_[idx];
+    // An added file or submodule has no HEAD entry, and "git restore
+    // --staged" restores from HEAD, which a repo without commits doesn't
+    // have: its index entry is removed with "git rm --cached" instead, the
+    // same result where HEAD exists. -f gets past the safety check for a
+    // staged content that differs from both the worktree and HEAD; --cached
+    // leaves the worktree alone; -q keeps git from printing a line per file.
+    bool added = (f.status == FileStatus::kAdded ||
+                  (f.status == FileStatus::kSubmodule && f.new_submodule)) &&
+                 !head_paths.contains(f.path);
+    auto& paths = added ? added_paths : other_paths;
+    paths.push_back(f.path);
+    if (!f.old_path.empty())
+      paths.push_back(f.old_path);
+  }
+  if (added_paths.empty() && other_paths.empty())
+    return;
+  std::vector<GitPathCommand> cmds;
+  if (!added_paths.empty()) {
+    std::vector<std::string> flags = {"-q", "-f", "--cached"};
+    // Since git 2.34, git rm leaves paths outside the sparse-checkout
+    // definition alone unless given --sparse, which git restore doesn't
+    // ask for: a file added there with "git add --sparse" couldn't be
+    // unstaged. Earlier versions have neither the check nor the option.
+    if (GitVersionAtLeast(2, 34))
+      flags.emplace_back("--sparse");
+    cmds = BuildGitPathCommands("rm", added_paths, flags);
+  }
+  if (!other_paths.empty()) {
+    auto r = BuildGitPathCommands("restore", other_paths, {"--staged"});
+    cmds.insert(cmds.end(), std::make_move_iterator(r.begin()),
+                std::make_move_iterator(r.end()));
+  }
+  RunChain(runner_, std::move(cmds), RefreshScope::kLocal);
+}
+
+void CommitWindow::SideList::RenderStagingMenuItems(bool is_unstaged,
+                                                    bool is_staged) {
+  bool busy = runner_.IsCommandBusy();
+  ImGui::Separator();
+  if (is_unstaged) {
+    if (ImGui::MenuItem("Stage to Commit", "Ctrl+T", false, !busy))
+      StageSelected();
+    bool plural = list_.GetSelectedPaths().size() > 1;
+    if (ImGui::MenuItem(plural ? "Revert Changes" : "Revert Change", "Ctrl+J",
+                        false, !busy))
+      RevertSelected();
+  }
+  if (is_staged) {
+    if (ImGui::MenuItem("Unstage from Commit", "Ctrl+U", false, !busy))
+      UnstageSelected();
+  }
 }
 
 void CommitWindow::SideList::OnShowImageDiff(const std::string& old_ref,
@@ -802,6 +922,20 @@ void CommitWindow::Update(bool window_focused) {
   // the mark, so nothing is left to do.
   if (preview_stale_ && !preview_path_.empty())
     RerunPreview(/*preserve_scroll=*/true);
+
+  // The staging shortcuts, which the main window's file list had before the
+  // staging moved here: Ctrl+T stages and Ctrl+J reverts the unstaged list's
+  // selection, Ctrl+U unstages the staged list's. Each does nothing when its
+  // list selects no file.
+  if (!ImGui::GetTopMostPopupModal() && !runner_.IsCommandBusy() &&
+      ImGui::GetIO().KeyCtrl) {
+    if (ImGui::IsKeyPressed(ImGuiKey_T, false))
+      unstaged_list_.StageSelected();
+    if (ImGui::IsKeyPressed(ImGuiKey_J, false))
+      unstaged_list_.RevertSelected();
+    if (ImGui::IsKeyPressed(ImGuiKey_U, false))
+      staged_list_.UnstageSelected();
+  }
 
   if (!window_focused) {
     ImGui::PushStyleColor(ImGuiCol_TitleBgActive,

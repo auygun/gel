@@ -5,14 +5,11 @@
 #include "gel/ui/lower_panel/file_list.h"
 
 #include <algorithm>
-#include <iterator>
 #include <string_view>
-#include <unordered_set>
 #include <vector>
 
 #include "gel/commands/git_diff.h"
 #include "gel/commands/git_log.h"
-#include "gel/git_version.h"
 #include "gel/persistent_settings.h"
 #include "gel/ui/git_cmd_runner.h"
 #include "gel/ui/modules/image_view.h"
@@ -36,32 +33,19 @@ int StageMenuItems() {
   return picked;
 }
 
-// Runs |cmds| as one chain (see BuildGitPathCommands()).
-void RunChain(GitCmdRunner& runner,
-              std::vector<GitPathCommand> cmds,
-              RefreshScope scope) {
-  if (cmds.empty() || !runner.Run(std::move(cmds[0].args), scope, {}, {},
-                                  std::move(cmds[0].stdin_data)))
-    return;
-  for (size_t i = 1; i < cmds.size(); ++i)
-    runner.RunNext(std::move(cmds[i].args), std::move(cmds[i].stdin_data));
-}
-
 }  // namespace
 
 FileList::FileList(Delegate& delegate,
                    FileListSource& source,
                    GitLog* git_log,
                    GitCmdRunner& runner,
-                   PersistentSettings& settings,
-                   ConfirmCallback on_confirm)
+                   PersistentSettings& settings)
     : delegate_(delegate),
       source_(source),
       git_log_(git_log),
       runner_(runner),
       settings_(settings),
-      tree_view_flag_(&settings.file_list_tree),
-      on_confirm_(std::move(on_confirm)) {}
+      tree_view_flag_(&settings.file_list_tree) {}
 
 void FileList::Reset() {
   selected_file_ = -1;
@@ -131,133 +115,30 @@ void FileList::ScrollToSelected() {
   scroll_file_list_ = true;
 }
 
-std::vector<std::string> FileList::GetSelectedPaths(bool include_old_paths) {
+std::vector<int> FileList::GetSelectedFileIndices() {
+  std::vector<int> indices;
+  if (multi_selection_.Size > 0) {
+    void* it = nullptr;
+    ImGuiID id;
+    while (multi_selection_.GetNextSelectedItem(&it, &id))
+      indices.push_back(static_cast<int>(id));
+  } else if (selected_file_ >= 0) {
+    indices.push_back(selected_file_);
+  }
+  return indices;
+}
+
+std::vector<std::string> FileList::GetSelectedPaths() {
   auto files = source_.GetFileList();
   std::vector<std::string> paths;
-  auto add = [&](int idx) {
+  for (int idx : GetSelectedFileIndices()) {
     if (idx < 0 || idx >= static_cast<int>(files.size()))
-      return;
+      continue;
     if (files[idx].status == FileStatus::kCommit)
-      return;
+      continue;
     paths.push_back(files[idx].path);
-    if (include_old_paths && !files[idx].old_path.empty())
-      paths.push_back(files[idx].old_path);
-  };
-  if (multi_selection_.Size > 0) {
-    void* it = nullptr;
-    ImGuiID id;
-    while (multi_selection_.GetNextSelectedItem(&it, &id))
-      add(static_cast<int>(id));
-  } else {
-    add(selected_file_);
   }
   return paths;
-}
-
-void FileList::PrepareRevert() {
-  auto files = source_.GetFileList();
-  std::vector<std::string> revert_paths;
-  std::vector<std::string> clean_paths;
-  auto add_file = [&](int idx) {
-    if (idx < 0 || idx >= static_cast<int>(files.size()))
-      return;
-    if (files[idx].status == FileStatus::kCommit)
-      return;
-    if (files[idx].status == FileStatus::kAdded)
-      clean_paths.push_back(files[idx].path);
-    else
-      revert_paths.push_back(files[idx].path);
-  };
-  if (multi_selection_.Size > 0) {
-    void* it = nullptr;
-    ImGuiID id;
-    while (multi_selection_.GetNextSelectedItem(&it, &id))
-      add_file(static_cast<int>(id));
-  } else {
-    add_file(selected_file_);
-  }
-  if (revert_paths.empty() && clean_paths.empty())
-    return;
-  on_confirm_(
-      "Revert Changes?",
-      "Revert selected files? Uncommitted changes will be lost.",
-      [this, rp = std::move(revert_paths), cp = std::move(clean_paths)]() {
-        std::vector<GitPathCommand> cmds;
-        if (!cp.empty()) {
-          // git clean takes no --pathspec-from-file.
-          cmds = BuildGitPathCommands("clean", cp, {"-f"},
-                                      /*from_file=*/false);
-        }
-        if (!rp.empty()) {
-          auto co = BuildGitPathCommands("checkout", rp);
-          cmds.insert(cmds.end(), std::make_move_iterator(co.begin()),
-                      std::make_move_iterator(co.end()));
-        }
-        RunChain(runner_, std::move(cmds), RefreshScope::kLocal);
-      });
-}
-
-void FileList::UnstageSelected() {
-  auto files = source_.GetFileList();
-  std::vector<std::string> added_paths;
-  std::vector<std::string> other_paths;
-  // A staged type change (e.g. a file replaced by a symlink or a submodule)
-  // is diffed as a deletion and an addition of the same path. That path is
-  // in HEAD, the deletion tells, so its addition is unstaged by restoring
-  // it from HEAD like any other change.
-  std::unordered_set<std::string_view> head_paths;
-  for (const auto& f : files) {
-    if (f.status == FileStatus::kDeleted ||
-        (f.status == FileStatus::kSubmodule && !f.new_submodule))
-      head_paths.insert(f.path);
-  }
-  auto add = [&](int idx) {
-    if (idx < 0 || idx >= static_cast<int>(files.size()))
-      return;
-    if (files[idx].status == FileStatus::kCommit)
-      return;
-    // An added file or submodule has no HEAD entry, and "git restore
-    // --staged" restores from HEAD, which a repo without commits doesn't
-    // have: its index entry is removed with "git rm --cached" instead, the
-    // same result where HEAD exists. -f gets past the safety check for a
-    // staged content that differs from both the worktree and HEAD; --cached
-    // leaves the worktree alone; -q keeps git from printing a line per file.
-    bool added = (files[idx].status == FileStatus::kAdded ||
-                  (files[idx].status == FileStatus::kSubmodule &&
-                   files[idx].new_submodule)) &&
-                 !head_paths.contains(files[idx].path);
-    auto& paths = added ? added_paths : other_paths;
-    paths.push_back(files[idx].path);
-    if (!files[idx].old_path.empty())
-      paths.push_back(files[idx].old_path);
-  };
-  if (multi_selection_.Size > 0) {
-    void* it = nullptr;
-    ImGuiID id;
-    while (multi_selection_.GetNextSelectedItem(&it, &id))
-      add(static_cast<int>(id));
-  } else {
-    add(selected_file_);
-  }
-  if (added_paths.empty() && other_paths.empty())
-    return;
-  std::vector<GitPathCommand> cmds;
-  if (!added_paths.empty()) {
-    std::vector<std::string> flags = {"-q", "-f", "--cached"};
-    // Since git 2.34, git rm leaves paths outside the sparse-checkout
-    // definition alone unless given --sparse, which git restore doesn't
-    // ask for: a file added there with "git add --sparse" couldn't be
-    // unstaged. Earlier versions have neither the check nor the option.
-    if (GitVersionAtLeast(2, 34))
-      flags.emplace_back("--sparse");
-    cmds = BuildGitPathCommands("rm", added_paths, flags);
-  }
-  if (!other_paths.empty()) {
-    auto r = BuildGitPathCommands("restore", other_paths, {"--staged"});
-    cmds.insert(cmds.end(), std::make_move_iterator(r.begin()),
-                std::make_move_iterator(r.end()));
-  }
-  RunChain(runner_, std::move(cmds), RefreshScope::kLocal);
 }
 
 void FileList::SyncTree(std::span<const FileEntry> files) {
@@ -479,25 +360,11 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
         multi_selection_.SetItemSelected(static_cast<ImGuiID>(si), true);
     }
   }
-  if (is_unstaged) {
-    auto selected_paths = GetSelectedPaths();
-    bool busy = runner_.IsCommandBusy();
-    ImGui::Separator();
-    if (ImGui::MenuItem("Stage to Commit", "Ctrl+T", false, !busy)) {
-      RunChain(runner_, BuildGitPathCommands("add", selected_paths),
-               RefreshScope::kLocal);
-    }
-    bool plural = selected_paths.size() > 1;
-    if (ImGui::MenuItem(plural ? "Revert Changes" : "Revert Change", "Ctrl+J",
-                        false, !busy))
-      PrepareRevert();
-  }
-  if (is_staged) {
-    bool busy = runner_.IsCommandBusy();
-    ImGui::Separator();
-    if (ImGui::MenuItem("Unstage from Commit", "Ctrl+U", false, !busy))
-      UnstageSelected();
-  }
+  // The staging section — stage, revert, unstage — belongs to the hosts that
+  // stage through the list, the commit window's; its delegate renders it, and
+  // stays out for the rest, as the main window's is.
+  if (is_unstaged || is_staged)
+    delegate_.RenderStagingMenuItems(is_unstaged, is_staged);
 }
 
 void FileList::RenderFileRow(std::span<const FileEntry> files,
@@ -688,23 +555,6 @@ void FileList::Update(float width) {
     // Apply directories expanded or collapsed this frame.
     if (tree)
       tree_.FlattenIfDirty();
-
-    bool cmd_busy = runner_.IsCommandBusy();
-    if (!ImGui::GetTopMostPopupModal() && !cmd_busy && is_unstaged &&
-        ImGui::GetIO().KeyCtrl) {
-      if (ImGui::IsKeyPressed(ImGuiKey_T, false)) {
-        auto paths = GetSelectedPaths();
-        if (!paths.empty()) {
-          RunChain(runner_, BuildGitPathCommands("add", paths),
-                   RefreshScope::kLocal);
-        }
-      }
-      if (ImGui::IsKeyPressed(ImGuiKey_J, false))
-        PrepareRevert();
-    }
-    if (!ImGui::GetTopMostPopupModal() && !cmd_busy && is_staged &&
-        ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_U, false))
-      UnstageSelected();
   }
   ImGui::EndChild();
 }

@@ -87,22 +87,14 @@ MainWindow::MainWindow(GraphicsDelegate& graphics_delegate,
           git_log_,
           ref_decorations_,
           runner_,
-          git_repo_,
           settings_,
           [this](const std::string& b) { OnBranchSwitchRequested(b); }),
-      commit_diff_(
-          *this,
-          git_diff_,
-          git_log_,
-          runner_,
-          settings_,
-          [this](const std::string& title,
-                 const std::string& message,
-                 std::function<void()> on_confirm) {
-            popup_modal_.ShowConfirmation(title, message,
-                                          std::move(on_confirm));
-          },
-          main_thread_busy_),
+      commit_diff_(*this,
+                   git_diff_,
+                   git_log_,
+                   runner_,
+                   settings_,
+                   main_thread_busy_),
       commit_size_(settings_, [this](bool b) { on_busy_changed_(b); }),
       commit_tree_(
           *this,
@@ -686,41 +678,6 @@ void MainWindow::OnCommitSelected(const std::string& commit,
   }
 }
 
-void MainWindow::OnRevertAllRequested() {
-  // Reverts the paths rather than the files the diff lists, which is only
-  // loaded in the diff view, so it can still list the files of the previously
-  // selected commit, or only some of the unstaged ones while it loads. Both
-  // commands take the whole working tree, so no list of thousands of paths
-  // exceeds the command line's length limit.
-  // Not offered with a path filter (see CommitHistory), which these commands
-  // would have to be limited to.
-  if (git_status_.HasPathFilter())
-    return;
-  bool tracked = git_status_.has_tracked_unstaged();
-  bool untracked = git_status_.has_untracked();
-  if (!tracked && !untracked)
-    return;
-  popup_modal_.ShowConfirmation(
-      "Revert Changes?", "Revert all unstaged changes? They will be lost.",
-      [this, tracked, untracked]() {
-        auto args = [](std::vector<std::string> cmd) {
-          cmd.insert(cmd.end(), {"--", "."});
-          return cmd;
-        };
-        // git checkout fails, changing nothing, if there are no tracked
-        // files under a pathspec, so it runs only when there are tracked
-        // files to revert, and first, so that its failure doesn't leave the
-        // untracked files deleted.
-        if (tracked) {
-          if (runner_.Run(args({"checkout"}), RefreshScope::kLocal) &&
-              untracked)
-            runner_.RunNext(args({"clean", "-f"}));
-        } else {
-          runner_.Run(args({"clean", "-f"}), RefreshScope::kLocal);
-        }
-      });
-}
-
 void MainWindow::OnResetToCommitRequested(const std::string& mode,
                                           const std::string& commit) {
   // When browsing specific refs, which commits are listed may not change with
@@ -794,31 +751,6 @@ void MainWindow::OnBlameSearchCancel() {
 
 void MainWindow::OnNavigateToCommit(const std::string& commit) {
   SelectCommitByHash(commit);
-}
-
-void MainWindow::OnStageDiffPatch(std::string patch) {
-  // Keep the view where it is across the diff's rerun once the changes are
-  // staged. --unidiff-zero takes the context-free hunks a zero-context diff
-  // produces, and --whitespace=nowarn skips the patch's own whitespace
-  // errors, as git-gui does.
-  commit_diff_.CaptureScrollAnchor();
-  runner_.Run({"apply", "--cached", "--whitespace=nowarn", "--unidiff-zero"},
-              RefreshScope::kLocal, {}, {}, std::move(patch));
-}
-
-void MainWindow::OnUnstageDiffPatch(std::string patch) {
-  // Reverses the staged changes back out of the index, keeping the view where
-  // it is across the diff's rerun. The flags match the staging's; --reverse
-  // turns the patch built from the staged diff into the index change that
-  // undoes it.
-  commit_diff_.CaptureScrollAnchor();
-  runner_.Run({"apply", "--cached", "--reverse", "--whitespace=nowarn",
-               "--unidiff-zero"},
-              RefreshScope::kLocal, {}, {}, std::move(patch));
-}
-
-bool MainWindow::IsGitCommandBusy() const {
-  return runner_.IsCommandBusy();
 }
 
 void MainWindow::OnRunGitGuiBlame(const std::string& file,

@@ -563,12 +563,13 @@ void DiffContent::OnRightClick(int line_index, int char_offset) {
   // menu redraws every frame while it is open, and the diff it was opened on
   // does not change under it. A diff still streaming in has incomplete hunks,
   // whose patches would stage or unstage a truncated change. Which set the
-  // menu shows depends on the side selected, checked when it is drawn.
+  // menu shows depends on the side selected, checked when it is drawn; hosts
+  // that do not stage through the diff build nothing.
   stage_hunk_patch_.clear();
   stage_lines_patch_.clear();
   unstage_hunk_patch_.clear();
   unstage_lines_patch_.clear();
-  if (!git_diff_.busy()) {
+  if (delegate_.CanStageDiff() && !git_diff_.busy()) {
     int sel_first = -1, sel_last = -1;
     bool has_selection =
         text_viewer_.GetSelectionLineRange(sel_first, sel_last);
@@ -939,7 +940,8 @@ void DiffContent::OnContextMenu(int line_index) {
   // Unstaging the staged changes out of the commit, the mirror of the above,
   // on the staged diff's side. The patches were built on the right-click that
   // opened the menu; an empty one leaves the item out.
-  if (!delegate_.IsGitCommandBusy() && delegate_.IsStagedSelected() &&
+  if (delegate_.CanStageDiff() && !delegate_.IsGitCommandBusy() &&
+      delegate_.IsStagedSelected() &&
       (!unstage_hunk_patch_.empty() || !unstage_lines_patch_.empty())) {
     ImGui::Separator();
     if (!unstage_hunk_patch_.empty() &&

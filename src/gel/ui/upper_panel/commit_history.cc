@@ -420,7 +420,6 @@ CommitHistory::CommitHistory(
     GitLog& git_log,
     RefDecorations& ref_decorations,
     GitCmdRunner& runner,
-    GitRepo& git_repo,
     PersistentSettings& settings,
     std::function<void(const std::string&)> open_in_new_window)
     : delegate_(delegate),
@@ -441,7 +440,6 @@ CommitHistory::CommitHistory(
             delegate_.OnResetToCommitRequested(mode, commit);
           }),
       settings_(settings),
-      commit_modal_(runner, git_repo),
       table_(*this) {
   table_.set_column_weights(&settings_.table_column_widths);
 }
@@ -690,8 +688,6 @@ void CommitHistory::Update(const SearchRowStates& search_row_state) {
 
   commits_ = {};
   search_row_state_ = nullptr;
-
-  commit_modal_.Render();
 }
 
 void CommitHistory::OnRowSelected(int row, bool user_click) {
@@ -765,47 +761,17 @@ void CommitHistory::RenderRow(const Table::RowContext& row) {
 void CommitHistory::RenderUnstagedRow(const Table::RowContext& row) {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, row.window_padding);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, row.item_spacing);
-  if (ImGui::BeginPopupContextItem()) {
-    if (selected_row_ != row.row)
-      SelectCommit(row.row);
-    bool busy = runner_.IsCommandBusy();
-    if (ImGui::MenuItem("Stage All Files to Commit", nullptr, false, !busy))
-      runner_.Run({"add", "-A"}, RefreshScope::kLocal);
-    // The path filter from the command line can't be passed on reliably:
-    // made relative to the top level, a pathspec with magic, such as
-    // ":(exclude)dir", would no longer exclude anything.
-    bool filtered = git_log_.HasPathFilter();
-    if (ImGui::MenuItem("Revert All Files", nullptr, false, !busy && !filtered))
-      delegate_.OnRevertAllRequested();
-    if (filtered && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal |
-                                         ImGuiHoveredFlags_AllowWhenDisabled))
-      ImGui::SetTooltip("Not available with a path filter");
-    ImGui::EndPopup();
-  }
-  ImGui::PopStyleVar(2);
   ImGui::SetCursorScreenPos(row.pos);
   ImGui::TextUnformatted("Unstaged changes");
+  ImGui::PopStyleVar(2);
 }
 
 void CommitHistory::RenderStagedRow(const Table::RowContext& row) {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, row.window_padding);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, row.item_spacing);
-  if (ImGui::BeginPopupContextItem()) {
-    if (selected_row_ != row.row)
-      SelectCommit(row.row);
-    bool busy = runner_.IsCommandBusy();
-    // Limited to paths, so that it keeps the state of a merge, cherry-pick or
-    // revert, which a plain "git reset HEAD" ends, and works before the first
-    // commit, when HEAD doesn't resolve.
-    if (ImGui::MenuItem("Unstage All Files from Commit", nullptr, false, !busy))
-      runner_.Run({"reset", "--", "."}, RefreshScope::kLocal);
-    if (ImGui::MenuItem("Commit", nullptr, false, !busy))
-      commit_modal_.Open(false);
-    ImGui::EndPopup();
-  }
-  ImGui::PopStyleVar(2);
   ImGui::SetCursorScreenPos(row.pos);
   ImGui::TextUnformatted("Staged changes");
+  ImGui::PopStyleVar(2);
 }
 
 void CommitHistory::RenderCommitRow(const Table::RowContext& row) {

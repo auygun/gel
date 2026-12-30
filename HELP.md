@@ -25,6 +25,7 @@ previous match). **Tab** / **Shift+Tab** jump between section headings.
   - [File List](#file-list)
   - [Diff](#diff)
   - [Diff Overlay](#diff-overlay)
+- [Commit Window](#commit-window)
 - [File Tree View](#file-tree-view)
 - [Size View](#size-view)
 - [Directory Browser](#directory-browser)
@@ -88,25 +89,25 @@ right-click for the window menu.
 
 ## Common Tasks
 
-- **Commit your changes** -- Select **Unstaged changes**, select the files and
-  press **Ctrl+T** to stage them (or right-click the row to stage all). Then
-  right-click **Staged changes** and choose **Commit**. Check **Amend** to fix
-  the last commit instead. See
-  [Unstaged and Staged Changes](#unstaged-and-staged-changes).
-- **Undo local changes** -- Select files under **Unstaged changes** and press
-  **Ctrl+J**, or right-click the row for **Revert All Files**. Untracked files
-  are deleted too.
+- **Commit your changes** -- Open the [commit window](#commit-window) with
+  **Ctrl+B**, select the files under **Unstaged changes** and press **Ctrl+T**
+  to stage them (the section's menu stages all). Then write the message and
+  press **Commit**. Check **Amend** to fix the last commit instead.
+- **Undo local changes** -- In the [commit window](#commit-window), select
+  files under **Unstaged changes** and press **Ctrl+J**, or use the section's
+  menu for **Revert all**. Untracked files are deleted too.
 - **Resolve a conflict** -- When a cherry-pick, revert, rebase, merge or pull
   stops on conflicts, the status dot turns yellow and the console opens. Fix
-  the files (or use **Run git-gui**), stage them, and press **Continue**, or
-  **Abort** to go back. See [Console](#console).
-- **Stage part of a change** -- In the diff of **Unstaged changes**, right-click
-  a hunk and choose **Stage hunk for commit**, or select lines and choose
+  the files (or use **Run git-gui**), stage them in the
+  [commit window](#commit-window), and press **Continue**, or **Abort** to go
+  back. See [Console](#console).
+- **Stage part of a change** -- In the [commit window](#commit-window), select
+  a file under **Unstaged changes** and right-click a hunk in the diff
+  preview to choose **Stage hunk for commit**, or select lines and choose
   **Stage line for commit** / **Stage lines for commit**, to stage just those
-  changes into the next commit. The diff of **Staged changes** offers the
-  mirror **Unstage hunk from commit** / **Unstage line for commit** /
-  **Unstage lines from commit** to take changes back out of the index. See
-  [Diff](#diff).
+  changes into the next commit. The preview of a file under **Staged changes**
+  offers the mirror **Unstage hunk from commit** / **Unstage line for commit**
+  / **Unstage lines from commit** to take changes back out of the index.
 - **Find who changed a line** -- Right-click it in the diff or file view and
   choose **Show origin of this line**. See [Diff](#diff).
 - **Find when code was added or removed** -- Search in **Adding/removing
@@ -148,9 +149,12 @@ Searching:
 Text and files:
 
 - **Ctrl+A / Ctrl+C** -- Select all / copy
+- **Alt+Mouse Wheel** -- Scroll five times faster
+
+Commit window:
+
 - **Ctrl+T / Ctrl+U** -- Stage / unstage the selected files
 - **Ctrl+J** -- Revert the selected files
-- **Alt+Mouse Wheel** -- Scroll five times faster
 
 On Linux, selected text goes to the primary selection, to paste with a
 middle-click.
@@ -191,6 +195,8 @@ Commands for the whole repository. Hover a disabled one to see why (e.g. no
 upstream, no remotes, or a command still running). Commands marked with
 "..." ask for confirmation first.
 
+- **Commit...** -- Opens the [commit window](#commit-window): stage, unstage
+  and commit changes, git-gui style.
 - **Pull** -- `git pull`, `git pull --rebase` or `git pull --ff-only`. If it
   stops on conflicts, finish or abort it in the console.
 - **Push** -- `git push`, or `git push --force-with-lease` after
@@ -294,16 +300,11 @@ When the working tree has local changes, two rows appear at the top of the
 history (unless a revision is given, see [Usage](#usage)):
 
 - **Unstaged changes** -- Changes not yet staged, untracked files included.
-  Right-click for **Stage All Files to Commit** or **Revert All Files**.
-- **Staged changes** -- Changes staged for the next commit. Right-click for
-  **Unstage All Files from Commit** or **Commit**.
+- **Staged changes** -- Changes staged for the next commit.
 
-Reverting, here or in the file list, discards the changes and also deletes
-untracked files.
-
-**Commit** opens a dialog for the message, with a guide at 80 characters.
-Check **Amend** to amend the last commit, starting from its message. The
-message is kept if the dialog is closed and opened again.
+Selecting a row shows its files in the file list and its diff below. Staging,
+unstaging, reverting and committing them all happen in the
+[commit window](#commit-window), which **Ctrl+B** opens.
 
 ### Branch and Tag Labels
 
@@ -415,8 +416,6 @@ Right-click a file:
   the [commit search](#commit-search).
 - **Copy path**.
 - **Open in new window** -- For a submodule: open its repository in a new Gel.
-- **Stage to Commit** (Ctrl+T), **Revert Change** (Ctrl+J), **Unstage from
-  Commit** (Ctrl+U) -- For unstaged and staged changes.
 
 ### Diff
 
@@ -441,32 +440,6 @@ Right-click a line:
 Both work only on lines that exist in a commit, not on lines added by local
 changes.
 
-Under **Unstaged changes**, the menu also stages changes into the index,
-one commit at a time:
-
-- **Stage hunk for commit** -- Stage the hunk under the line, leaving the rest
-  of the file's change unstaged.
-- **Stage line for commit** / **Stage lines for commit** -- Stage the selected
-  lines, or the line under the cursor when nothing is selected.
-
-Staged lines land in the index as git-gui stages them: a deletion staged on
-its own stays as context, so a replacement's two halves can be staged in turn.
-
-Under **Staged changes**, the menu mirrors this and takes changes back out of
-the index, one commit at a time:
-
-- **Unstage hunk from commit** -- Take the hunk under the line back out of the
-  index, leaving the rest of the file's staged change in place.
-- **Unstage line for commit** / **Unstage lines from commit** -- Take the
-  selected lines, or the line under the cursor when nothing is selected, back
-  out of the index.
-
-Unstaged lines land in the index as git-gui unstages them: an addition left out
-of the selection stays staged, and a deletion left out is left alone, so a
-replacement's two halves can be taken back out in turn. Only modified files are
-unstaged piece by piece; an added, deleted, renamed or copied file is unstaged
-as a whole from the file list.
-
 
 ### Diff Overlay
 
@@ -482,6 +455,47 @@ The buttons at the top right of the diff:
 - **Clear filter** -- Clear the diff's path filter, but not the history's.
 - **Context lines** -- Lines of context around each change. The diff reloads,
   but stays on the same code.
+
+## Commit Window
+
+A floating window for staging, unstaging and committing, git-gui style. Open
+it with **Ctrl+B** or **Commit...** in the [Repository
+Menu](#repository-menu); it comes back where it was left when Gel starts
+again.
+
+On the left, the **Unstaged changes** and **Staged changes** file lists,
+one above the other, with the sections' split draggable. Each list has the
+same status letters and tree or flat view as the diff view's file list, and
+selects several files with **Ctrl+Click** or **Shift+Click**. Its title bar's
+menu holds the section's commands: **Stage all** and **Revert all** for the
+unstaged, **Unstage all** for the staged. **Revert all** is left out with a
+path filter. Right-click a file for **Stage to Commit** (Ctrl+T), **Revert
+Change** (Ctrl+J) or **Unstage from Commit** (Ctrl+U), on the selected files
+when several are selected, plus the usual external diff, visual diff, commit
+search and path commands.
+
+On the right, the diff preview of the file selected in either list. Its
+overlay has the file view toggle and **Refresh** for both lists and the
+preview, and the preview's lines of context. Right-click a hunk or lines to
+stage or unstage them piece by piece:
+
+- Under **Unstaged changes**: **Stage hunk for commit**, and **Stage line for
+  commit** / **Stage lines for commit** for the selected lines, or the line
+  under the cursor when nothing is selected.
+- Under **Staged changes**: the mirror **Unstage hunk from commit** and
+  **Unstage line for commit** / **Unstage lines from commit**.
+
+Staged lines land in the index as git-gui stages them: a deletion staged on
+its own stays as context, so a replacement's two halves can be staged in
+turn, and unstaged, an addition left out of the selection stays staged. Only
+modified files are staged or unstaged piece by piece; an added, deleted,
+renamed or copied file moves as a whole.
+
+At the bottom, the commit message, with a guide at 80 characters, and
+**Amend** and **Allow empty** beside the **Commit** button. **Amend** starts
+from the last commit's message and re-commits it; **Allow empty** commits
+without any staged changes. The message is prefilled from a merge or squash
+left in progress, and kept while the window is open.
 
 ## File Tree View
 

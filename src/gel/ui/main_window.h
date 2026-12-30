@@ -202,7 +202,6 @@ class MainWindow final : public CommitHistory::Delegate,
   void OnCommitSelected(const std::string& commit,
                         bool reselected,
                         bool from_history) final;
-  void OnRevertAllRequested() final;
   void OnResetToCommitRequested(const std::string& mode,
                                 const std::string& commit) final;
   // Also implements Toolbar::Delegate.
@@ -232,9 +231,6 @@ class MainWindow final : public CommitHistory::Delegate,
   void OnDiffRefreshRequested() final;
   bool HasDiffPathFilter() const final;
   void OnNavigateToCommit(const std::string& commit) final;
-  void OnStageDiffPatch(std::string patch) final;
-  void OnUnstageDiffPatch(std::string patch) final;
-  bool IsGitCommandBusy() const final;
   void OnSearchTouchingPaths(const std::vector<std::string>& paths) final;
 
   // CommitTree::Delegate and HelpModal::Delegate implementation

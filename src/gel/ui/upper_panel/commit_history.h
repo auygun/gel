@@ -17,11 +17,9 @@
 #include "gel/ui/modules/table.h"
 #include "gel/ui/upper_panel/commit_context_menu.h"
 #include "gel/ui/upper_panel/commit_graph.h"
-#include "gel/ui/upper_panel/commit_modal.h"
 #include "gel/ui/upper_panel/reset_reachability.h"
 
 class GitCmdRunner;
-class GitRepo;
 class PersistentSettings;
 class RefDecorations;
 
@@ -37,7 +35,6 @@ class CommitHistory : public Table::Delegate {
     virtual void OnCommitSelected(const std::string& commit,
                                   bool reselected,
                                   bool from_history) = 0;
-    virtual void OnRevertAllRequested() = 0;
     // Asks the user to confirm |message| before running |on_confirm|.
     virtual void OnConfirmationRequested(std::string_view title,
                                          std::string message,
@@ -55,7 +52,6 @@ class CommitHistory : public Table::Delegate {
                 GitLog& git_log,
                 RefDecorations& ref_decorations,
                 GitCmdRunner& runner,
-                GitRepo& git_repo,
                 PersistentSettings& settings,
                 std::function<void(const std::string&)> open_in_new_window);
 
@@ -132,7 +128,6 @@ class CommitHistory : public Table::Delegate {
   GitCmdRunner& runner_;
   CommitContextMenu context_menu_;
   PersistentSettings& settings_;
-  CommitModal commit_modal_;
 
   Table table_;
 

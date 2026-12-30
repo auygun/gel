@@ -41,19 +41,21 @@ class DiffContent : public TextViewer::Delegate {
     virtual bool IsStagedSelected() const = 0;
     virtual void OnBlameSearchCancel() = 0;
     virtual void OnNavigateToCommit(const std::string& commit) = 0;
+    // Whether the context menu offers staging and unstaging hunks and lines
+    // through OnStageDiffPatch() and OnUnstageDiffPatch(). Opt-in: only the
+    // hosts that rerun the diff those changes — the commit window's preview —
+    // offer them; the main window's diff does not, staging living in the
+    // commit window.
+    virtual bool CanStageDiff() const { return false; }
     // Stages |patch|, a "git apply --cached" patch built from the shown
-    // unstaged diff.
-    virtual void OnStageDiffPatch(std::string patch) = 0;
+    // unstaged diff. Does nothing where CanStageDiff() is false.
+    virtual void OnStageDiffPatch(std::string) {}
     // Unstages |patch|, a "git apply --cached --reverse" patch built from the
-    // shown staged diff.
-    virtual void OnUnstageDiffPatch(std::string patch) = 0;
-    // Whether the context menu offers staging the shown unstaged changes
-    // into the commit through OnStageDiffPatch(). False where the panel does
-    // not rerun the diff the staging changes (the commit window's preview).
-    virtual bool CanStageDiff() const { return true; }
+    // shown staged diff. Does nothing where CanStageDiff() is false.
+    virtual void OnUnstageDiffPatch(std::string) {}
     // True while a serialized git command runs: the staging items are left
     // out then, as for the history rows'.
-    virtual bool IsGitCommandBusy() const = 0;
+    virtual bool IsGitCommandBusy() const { return false; }
   };
 
   DiffContent(Delegate& delegate,

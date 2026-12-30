@@ -5,7 +5,6 @@
 #ifndef GEL_UI_LOWER_PANEL_FILE_LIST_H
 #define GEL_UI_LOWER_PANEL_FILE_LIST_H
 
-#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -45,11 +44,13 @@ class FileList {
     // Opens the submodule at |path|, relative to the top level, in a new
     // window.
     virtual void OnOpenSubmoduleRequested(const std::string& path) = 0;
+    // Renders the staging section of a local change's context menu — stage,
+    // revert, unstage — for the list's current selection. |is_unstaged| and
+    // |is_staged| tell which side the file is on. Hosts that do not stage
+    // through the list leave it alone, which leaves the section out, as the
+    // main window's does: staging lives in the commit window.
+    virtual void RenderStagingMenuItems(bool is_unstaged, bool is_staged) {}
   };
-
-  using ConfirmCallback = std::function<void(const std::string& title,
-                                             const std::string& message,
-                                             std::function<void()> on_confirm)>;
 
   // |git_log| decorates the commit menu's parent items with the subjects from
   // the loaded history; null when the list never shows them, as with the
@@ -58,8 +59,7 @@ class FileList {
            FileListSource& source,
            GitLog* git_log,
            GitCmdRunner& runner,
-           PersistentSettings& settings,
-           ConfirmCallback on_confirm);
+           PersistentSettings& settings);
 
   FileList(const FileList&) = delete;
   FileList& operator=(const FileList&) = delete;
@@ -73,6 +73,14 @@ class FileList {
   // Returns the file index clicked this frame, or -1 if none. Resets after
   // being read.
   int ConsumeClickedFile();
+
+  // Returns the indices of the selected files: the multi-selection when there
+  // is one, the selected file alone otherwise. For hosts acting on the
+  // selection themselves, the commit window's staging.
+  std::vector<int> GetSelectedFileIndices();
+
+  // Returns the paths of the selected files, relative to the top level.
+  std::vector<std::string> GetSelectedPaths();
 
   // Sets the selected file and optionally scrolls it into view.
   void SetSelectedFile(int index, bool scroll_into_view);
@@ -132,9 +140,6 @@ class FileList {
   PersistentSettings& settings_;
   // The tree/list view flag, which the host may point elsewhere.
   const bool* tree_view_flag_;
-  ConfirmCallback on_confirm_;
-
-  std::vector<std::string> GetSelectedPaths(bool include_old_paths = false);
 
   // Renders one menu item per parent in |parents|, labeled with its short
   // hash and subject. Returns the 1-based index of the clicked parent, or 0.
@@ -150,9 +155,6 @@ class FileList {
 
   // Tree view state. Built lazily and incrementally while in tree view.
   PathTree tree_;
-
-  void PrepareRevert();
-  void UnstageSelected();
 };
 
 #endif  // GEL_UI_LOWER_PANEL_FILE_LIST_H

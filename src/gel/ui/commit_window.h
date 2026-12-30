@@ -99,7 +99,8 @@ class CommitWindow : public DiffContent::Delegate {
  private:
   // One side of the file lists — unstaged or staged. Adapts the local
   // changes entries to FileList's source and serves as its delegate, reporting
-  // this side for the list's per-side menus and shortcuts.
+  // this side for the list's per-side menus and shortcuts, and staging the
+  // selection through the list's context menu and the window's shortcuts.
   class SideList : public FileList::Delegate, public FileListSource {
    public:
     SideList(bool unstaged,
@@ -113,6 +114,14 @@ class CommitWindow : public DiffContent::Delegate {
     const std::vector<FileEntry>& entries() const { return entries_; }
     FileList& list() { return list_; }
 
+    // Stages the selected files into the index, reverts them in the working
+    // tree, or takes them back out of the index, as the list's context menu
+    // items and the window's Ctrl+T, Ctrl+J and Ctrl+U run. Does nothing
+    // when no file is selected.
+    void StageSelected();
+    void RevertSelected();
+    void UnstageSelected();
+
    private:
     // FileListSource
     std::span<const FileEntry> GetFileList() const final;
@@ -122,6 +131,7 @@ class CommitWindow : public DiffContent::Delegate {
     int GetSelectedCommitIndex() const final { return -1; }
     bool IsUnstagedSelected() const final { return unstaged_; }
     bool IsStagedSelected() const final { return !unstaged_; }
+    void RenderStagingMenuItems(bool is_unstaged, bool is_staged) final;
     void OnShowImageDiff(const std::string& old_ref,
                          const std::string& new_ref,
                          const std::string& path,
@@ -132,6 +142,7 @@ class CommitWindow : public DiffContent::Delegate {
 
     bool unstaged_;
     CommitWindow::Delegate& delegate_;
+    GitCmdRunner& runner_;
     std::vector<FileEntry> entries_;
     FileList list_;
   };
@@ -151,6 +162,10 @@ class CommitWindow : public DiffContent::Delegate {
   bool IsStagedSelected() const final;
   void OnStageDiffPatch(std::string patch) final;
   void OnUnstageDiffPatch(std::string patch) final;
+  // The preview is the one diff that stages and unstages through the context
+  // menu: it reruns itself when a patch lands, as the RefreshStatus() mark
+  // behind it does.
+  bool CanStageDiff() const final { return true; }
   bool IsGitCommandBusy() const final;
 
   // Splits the local changes between the two lists, rebuilding a list only

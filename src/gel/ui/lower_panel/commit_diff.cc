@@ -19,17 +19,11 @@ CommitDiff::CommitDiff(Delegate& delegate,
                        GitLog& git_log,
                        GitCmdRunner& runner,
                        PersistentSettings& settings,
-                       FileList::ConfirmCallback on_confirm,
                        std::function<void()> main_thread_busy)
     : delegate_(delegate),
       settings_(settings),
       git_diff_(git_diff),
-      file_list_(*this,
-                 git_diff,
-                 &git_log,
-                 runner,
-                 settings,
-                 std::move(on_confirm)),
+      file_list_(*this, git_diff, &git_log, runner, settings),
       diff_content_(*this, git_diff, settings, std::move(main_thread_busy)) {}
 
 int CommitDiff::GetSelectedCommitIndex() const {
@@ -85,18 +79,6 @@ void CommitDiff::OnBlameSearchCancel() {
 
 void CommitDiff::OnNavigateToCommit(const std::string& commit) {
   delegate_.OnNavigateToCommit(commit);
-}
-
-void CommitDiff::OnStageDiffPatch(std::string patch) {
-  delegate_.OnStageDiffPatch(std::move(patch));
-}
-
-void CommitDiff::OnUnstageDiffPatch(std::string patch) {
-  delegate_.OnUnstageDiffPatch(std::move(patch));
-}
-
-bool CommitDiff::IsGitCommandBusy() const {
-  return delegate_.IsGitCommandBusy();
 }
 
 void CommitDiff::HighlightLine(int line) {
