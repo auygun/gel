@@ -21,7 +21,7 @@
 #include "gel/persistent_settings.h"
 #include "gel/ref_decorations.h"
 #include "gel/ui/commit_search.h"
-#include "gel/ui/commit_window.h"
+#include "gel/ui/commit_window/commit_window.h"
 #include "gel/ui/directory_browser.h"
 #include "gel/ui/git_cmd_runner.h"
 #include "gel/ui/git_console_window.h"

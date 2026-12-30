@@ -24,7 +24,6 @@ class GitLocalStatus final : public Git {
   // Sets a path filter (e.g. {"src/foo.cc"}) appended to every command.
   void SetPathFilter(std::vector<std::string> args);
   void ClearPathFilter() { path_filter_.clear(); }
-  bool HasPathFilter() const { return !path_filter_.empty(); }
 
   // Start a local changes check.
   bool Run();
@@ -34,10 +33,6 @@ class GitLocalStatus final : public Git {
   bool Update();
 
   bool has_unstaged() const { return has_tracked_unstaged_ || has_untracked_; }
-  // Unstaged changes split into those to tracked files, unmerged ones
-  // included, and untracked files.
-  bool has_tracked_unstaged() const { return has_tracked_unstaged_; }
-  bool has_untracked() const { return has_untracked_; }
   bool has_staged() const { return has_staged_; }
 
  private:

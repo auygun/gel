@@ -2,7 +2,7 @@
 //
 // This file is an original work developed by Opera.
 
-#include "gel/ui/commit_window.h"
+#include "gel/ui/commit_window/commit_window.h"
 
 #include <algorithm>
 #include <cfloat>

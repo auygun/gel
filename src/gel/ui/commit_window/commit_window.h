@@ -2,8 +2,8 @@
 //
 // This file is an original work developed by Opera.
 
-#ifndef GEL_UI_COMMIT_WINDOW_H
-#define GEL_UI_COMMIT_WINDOW_H
+#ifndef GEL_UI_COMMIT_WINDOW_COMMIT_WINDOW_H
+#define GEL_UI_COMMIT_WINDOW_COMMIT_WINDOW_H
 
 #include <functional>
 #include <span>
@@ -255,4 +255,4 @@ class CommitWindow : public DiffContent::Delegate {
   float split_ratio_ = 0.5f;
 };
 
-#endif  // GEL_UI_COMMIT_WINDOW_H
+#endif  // GEL_UI_COMMIT_WINDOW_COMMIT_WINDOW_H

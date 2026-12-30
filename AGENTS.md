@@ -92,8 +92,9 @@ call. The working recipe:
 - `diff/` — FileList and DiffContent, the file list and diff renderer that
   both the lower panel's CommitDiff and the commit window assemble, plus the
   staging patch builder (diff_staging)
+- `commit_window/` — CommitWindow, the floating git-gui-style commit window
 - `modules/` — Reusable components: TextViewer (scrollable text with selection/search), Table (scrollable table of selectable rows, steady with millions of rows), MarkdownRenderer, OverlayToolbar (the floating mini toolbar over the panels' corners)
-- Top-level `ui/` — Toolbar, RepoMenu (the toolbar's hamburger menu), SettingsModal, HelpModal, GitOperationWindow, DirectoryBrowser, PopupModal, CommitWindow (the floating commit window), Style
+- Top-level `ui/` — Toolbar, RepoMenu (the toolbar's hamburger menu), SettingsModal, HelpModal, GitOperationWindow, DirectoryBrowser, PopupModal, Style
 
 **Kaliber** (`third_party/kaliber/`) — Engine framework providing Platform abstraction, Renderer (Vulkan/OpenGL), ImGui backend integration, TaskRunner/ThreadPool, and utility types (Timer). See README file for details: `src/third_party/kaliber/README.md`.
 
