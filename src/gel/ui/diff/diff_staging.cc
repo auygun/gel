@@ -2,7 +2,7 @@
 //
 // This file is an original work developed by Opera.
 
-#include "gel/ui/lower_panel/diff_staging.h"
+#include "gel/ui/diff/diff_staging.h"
 
 #include <algorithm>
 #include <cstdio>

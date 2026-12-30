@@ -9,10 +9,10 @@
 #include <string>
 
 #include "gel/commands/merge_diff_mode.h"
-#include "gel/ui/lower_panel/diff_content.h"
-#include "gel/ui/lower_panel/file_list.h"
+#include "gel/ui/diff/diff_content.h"
+#include "gel/ui/diff/file_list.h"
 #include "gel/ui/lower_panel/lower_panel.h"
-#include "gel/ui/overlay_toolbar.h"
+#include "gel/ui/modules/overlay_toolbar.h"
 
 class GitCmdRunner;
 class GitDiff;

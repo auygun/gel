@@ -2,7 +2,7 @@
 //
 // This file is an original work developed by Opera.
 
-#include "gel/ui/overlay_toolbar.h"
+#include "gel/ui/modules/overlay_toolbar.h"
 
 #include <cmath>
 

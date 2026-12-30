@@ -2,8 +2,8 @@
 //
 // This file is an original work developed by Opera.
 
-#ifndef GEL_UI_LOWER_PANEL_DIFF_STAGING_H
-#define GEL_UI_LOWER_PANEL_DIFF_STAGING_H
+#ifndef GEL_UI_DIFF_DIFF_STAGING_H
+#define GEL_UI_DIFF_DIFF_STAGING_H
 
 #include <string>
 
@@ -39,4 +39,4 @@ std::string BuildUnstageLinesPatch(const GitDiff& git_diff,
                                    int first,
                                    int last);
 
-#endif  // GEL_UI_LOWER_PANEL_DIFF_STAGING_H
+#endif  // GEL_UI_DIFF_DIFF_STAGING_H

@@ -2,7 +2,7 @@
 //
 // This file is an original work developed by Opera.
 
-#include "gel/ui/lower_panel/diff_content.h"
+#include "gel/ui/diff/diff_content.h"
 
 #include <algorithm>
 #include <cctype>
@@ -17,7 +17,7 @@
 
 #include "gel/commands/git_diff.h"
 #include "gel/persistent_settings.h"
-#include "gel/ui/lower_panel/diff_staging.h"
+#include "gel/ui/diff/diff_staging.h"
 #include "gel/ui/modules/links.h"
 #include "gel/ui/style.h"
 #include "gel/ui/syntax_highlight.h"

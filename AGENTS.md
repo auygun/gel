@@ -89,8 +89,11 @@ call. The working recipe:
 **UI panels** (`ui/`) — Separate classes for each UI region:
 - `upper_panel/` — CommitHistory (commit list on a `Table`, with the graph), CommitContextMenu, CommitGraph
 - `lower_panel/` — CommitDiff (file list + diff viewer), CommitSize (file tree + charts), BlameLookup
-- `modules/` — Reusable components: TextViewer (scrollable text with selection/search), Table (scrollable table of selectable rows, steady with millions of rows), MarkdownRenderer
-- Top-level `ui/` — Toolbar, RepoMenu (the toolbar's hamburger menu), SettingsModal, HelpModal, GitOperationWindow, DirectoryBrowser, PopupModal, Style
+- `diff/` — FileList and DiffContent, the file list and diff renderer that
+  both the lower panel's CommitDiff and the commit window assemble, plus the
+  staging patch builder (diff_staging)
+- `modules/` — Reusable components: TextViewer (scrollable text with selection/search), Table (scrollable table of selectable rows, steady with millions of rows), MarkdownRenderer, OverlayToolbar (the floating mini toolbar over the panels' corners)
+- Top-level `ui/` — Toolbar, RepoMenu (the toolbar's hamburger menu), SettingsModal, HelpModal, GitOperationWindow, DirectoryBrowser, PopupModal, CommitWindow (the floating commit window), Style
 
 **Kaliber** (`third_party/kaliber/`) — Engine framework providing Platform abstraction, Renderer (Vulkan/OpenGL), ImGui backend integration, TaskRunner/ThreadPool, and utility types (Timer). See README file for details: `src/third_party/kaliber/README.md`.
 

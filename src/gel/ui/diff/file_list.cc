@@ -2,7 +2,7 @@
 //
 // This file is an original work developed by Opera.
 
-#include "gel/ui/lower_panel/file_list.h"
+#include "gel/ui/diff/file_list.h"
 
 #include <algorithm>
 #include <string_view>

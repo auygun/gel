@@ -17,7 +17,7 @@
 #include "gel/ui/lower_panel/charts/chart_renderer.h"
 #include "gel/ui/lower_panel/lower_panel.h"
 #include "gel/ui/lower_panel/size_file_tree.h"
-#include "gel/ui/overlay_toolbar.h"
+#include "gel/ui/modules/overlay_toolbar.h"
 #include "third_party/imgui/imgui/imgui.h"
 
 class BarChart;

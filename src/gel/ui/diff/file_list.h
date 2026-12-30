@@ -2,8 +2,8 @@
 //
 // This file is an original work developed by Opera.
 
-#ifndef GEL_UI_LOWER_PANEL_FILE_LIST_H
-#define GEL_UI_LOWER_PANEL_FILE_LIST_H
+#ifndef GEL_UI_DIFF_FILE_LIST_H
+#define GEL_UI_DIFF_FILE_LIST_H
 
 #include <span>
 #include <string>
@@ -157,4 +157,4 @@ class FileList {
   PathTree tree_;
 };
 
-#endif  // GEL_UI_LOWER_PANEL_FILE_LIST_H
+#endif  // GEL_UI_DIFF_FILE_LIST_H

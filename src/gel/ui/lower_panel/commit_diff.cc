@@ -10,7 +10,7 @@
 #include "gel/commands/git_diff.h"
 #include "gel/persistent_settings.h"
 #include "gel/ui/icons.h"
-#include "gel/ui/overlay_toolbar.h"
+#include "gel/ui/modules/overlay_toolbar.h"
 #include "gel/ui/utils.h"
 #include "third_party/imgui/imgui/imgui.h"
 

@@ -2,8 +2,8 @@
 //
 // This file is an original work developed by Opera.
 
-#ifndef GEL_UI_LOWER_PANEL_DIFF_CONTENT_H
-#define GEL_UI_LOWER_PANEL_DIFF_CONTENT_H
+#ifndef GEL_UI_DIFF_DIFF_CONTENT_H
+#define GEL_UI_DIFF_DIFF_CONTENT_H
 
 #include <functional>
 #include <optional>
@@ -290,4 +290,4 @@ class DiffContent : public TextViewer::Delegate {
   ImVec2 overlay_anchor_{0, 0};
 };
 
-#endif  // GEL_UI_LOWER_PANEL_DIFF_CONTENT_H
+#endif  // GEL_UI_DIFF_DIFF_CONTENT_H

@@ -2,8 +2,8 @@
 //
 // This file is an original work developed by Opera.
 
-#ifndef GEL_UI_OVERLAY_TOOLBAR_H
-#define GEL_UI_OVERLAY_TOOLBAR_H
+#ifndef GEL_UI_MODULES_OVERLAY_TOOLBAR_H
+#define GEL_UI_MODULES_OVERLAY_TOOLBAR_H
 
 struct ImVec2;
 
@@ -66,4 +66,4 @@ class OverlayToolbar {
   bool any_hovered_ = false;
 };
 
-#endif  // GEL_UI_OVERLAY_TOOLBAR_H
+#endif  // GEL_UI_MODULES_OVERLAY_TOOLBAR_H

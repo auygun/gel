@@ -15,10 +15,10 @@
 #include "gel/commands/git_show_file.h"
 #include "gel/ui/lower_panel/lower_panel.h"
 #include "gel/ui/modules/image_view.h"
+#include "gel/ui/modules/overlay_toolbar.h"
 #include "gel/ui/modules/path_input.h"
 #include "gel/ui/modules/path_tree.h"
 #include "gel/ui/modules/text_viewer.h"
-#include "gel/ui/overlay_toolbar.h"
 #include "gel/ui/syntax_highlight.h"
 
 class GitRepo;

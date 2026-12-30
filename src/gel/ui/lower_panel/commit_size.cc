@@ -13,7 +13,7 @@
 #include "gel/ui/lower_panel/charts/bar_chart.h"
 #include "gel/ui/lower_panel/charts/donut_chart.h"
 #include "gel/ui/lower_panel/charts/treemap_chart.h"
-#include "gel/ui/overlay_toolbar.h"
+#include "gel/ui/modules/overlay_toolbar.h"
 #include "gel/ui/utils.h"
 #include "third_party/imgui/imgui/imgui.h"
 

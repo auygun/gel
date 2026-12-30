@@ -111,7 +111,7 @@ inline int FindHunkForLine(std::span<const HunkEntry> hunks, int line) {
 }
 
 // The read-only view of a diff's file list a file list UI renders (see
-// ui/lower_panel/file_list.h): the changed files, plus the diff content for
+// ui/diff/file_list.h): the changed files, plus the diff content for
 // looking up a commit's parents. GitDiff is the main source; the local
 // changes, adapted from git status, feed the same UI through this.
 class FileListSource {
