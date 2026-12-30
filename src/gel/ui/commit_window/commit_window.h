@@ -186,8 +186,6 @@ class CommitWindow : public DiffContent::Delegate {
   // open. Set until then, so the run waits for the window instead of costing
   // a full status listing while it's closed.
   bool status_dirty_ = true;
-  // The unstaged tree's share of the left panel's height, 0..1.
-  float split_ratio_ = 0.5f;
 };
 
 #endif  // GEL_UI_COMMIT_WINDOW_COMMIT_WINDOW_H

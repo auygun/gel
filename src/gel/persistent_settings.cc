@@ -219,6 +219,9 @@ void PersistentSettings::Load() {
   if (j.contains("commit_window_pane_width") &&
       j["commit_window_pane_width"].is_number())
     commit_window_pane_width = j["commit_window_pane_width"].get<float>();
+  if (j.contains("commit_window_split_ratio") &&
+      j["commit_window_split_ratio"].is_number())
+    commit_window_split_ratio = j["commit_window_split_ratio"].get<float>();
   if (j.contains("commit_window_file_list_tree") &&
       j["commit_window_file_list_tree"].is_boolean())
     commit_window_file_list_tree =
@@ -391,6 +394,7 @@ void PersistentSettings::Load() {
     window_height = std::clamp(window_height, 240, 4320);
   context_lines = std::max(context_lines, 0);
   commit_window_context_lines = std::max(commit_window_context_lines, 0);
+  commit_window_split_ratio = std::clamp(commit_window_split_ratio, 0.1f, 0.9f);
   chart_style = static_cast<ChartStyle>(
       std::clamp(static_cast<int>(chart_style), 0,
                  static_cast<int>(ChartStyle::kCount) - 1));
@@ -444,6 +448,7 @@ void PersistentSettings::Save() {
   j["commit_window_open"] = commit_window_open;
   j["commit_window_collapsed"] = commit_window_collapsed;
   j["commit_window_pane_width"] = commit_window_pane_width;
+  j["commit_window_split_ratio"] = commit_window_split_ratio;
   j["commit_window_file_list_tree"] = commit_window_file_list_tree;
   j["commit_window_context_lines"] = commit_window_context_lines;
   j["context_lines"] = context_lines;

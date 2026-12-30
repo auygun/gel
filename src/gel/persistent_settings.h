@@ -84,6 +84,9 @@ class PersistentSettings {
   bool commit_window_collapsed = false;
   // Width of the commit window's file-tree pane, as dragged.
   float commit_window_pane_width = 300.0f;
+  // The unstaged section's share of the commit window's file lists' height,
+  // as dragged, 0..1.
+  float commit_window_split_ratio = 0.5f;
   // The commit window's file lists as directory trees instead of flat lists,
   // independent of the main window's file_list_tree.
   bool commit_window_file_list_tree = false;

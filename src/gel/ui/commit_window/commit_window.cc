@@ -785,8 +785,10 @@ void CommitWindow::Update(bool window_focused) {
     ImVec2 unstaged_pos = ImGui::GetCursorScreenPos();
     ImGui::PushStyleColor(ImGuiCol_ChildBg,
                           ImGui::GetColorU32(ImGuiCol_WindowBg));
-    ImGui::BeginChild("##unstaged", ImVec2(0, sections_h * split_ratio_),
-                      ImGuiChildFlags_None);
+    ImGui::BeginChild(
+        "##unstaged",
+        ImVec2(0, sections_h * settings_.commit_window_split_ratio),
+        ImGuiChildFlags_None);
     ImGui::PopStyleColor();
     RenderUnstagedHeader();
     unstaged_list_.list().Update(ImGui::GetContentRegionAvail().x);
@@ -800,9 +802,9 @@ void CommitWindow::Update(bool window_focused) {
     // would go there is dropped, so the gap below the section is the gap
     // alone, as wide as the bar→list spacing, and the staged section starts
     // right below it, its bar flush as the unstaged one's is.
-    ImGui::SetCursorScreenPos(
-        ImVec2(ImGui::GetCursorScreenPos().x,
-               unstaged_pos.y + sections_h * split_ratio_));
+    ImGui::SetCursorScreenPos(ImVec2(
+        ImGui::GetCursorScreenPos().x,
+        unstaged_pos.y + sections_h * settings_.commit_window_split_ratio));
 
     // The resizable separator between the two sections.
     {
@@ -822,8 +824,10 @@ void CommitWindow::Update(bool window_focused) {
       ImGui::GetWindowDrawList()->AddRectFilled(
           ImVec2(pos.x, pos.y), ImVec2(pos.x + sep_w, pos.y + sep_h), color);
       if (ImGui::IsItemActive()) {
-        split_ratio_ += ImGui::GetIO().MouseDelta.y / sections_h;
-        split_ratio_ = std::clamp(split_ratio_, 0.1f, 0.9f);
+        settings_.commit_window_split_ratio +=
+            ImGui::GetIO().MouseDelta.y / sections_h;
+        settings_.commit_window_split_ratio =
+            std::clamp(settings_.commit_window_split_ratio, 0.1f, 0.9f);
       }
     }
 
