@@ -1,0 +1,89 @@
+// Copyright (C) 2026 Opera Norway AS. All rights reserved.
+//
+// This file is an original work developed by Opera.
+
+#ifndef GEL_UI_COMMIT_WINDOW_SIDE_LIST_H
+#define GEL_UI_COMMIT_WINDOW_SIDE_LIST_H
+
+#include <functional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "gel/commands/git_diff.h"
+#include "gel/commands/git_local_changes.h"
+#include "gel/ui/diff/file_list.h"
+
+class GitCmdRunner;
+class PersistentSettings;
+
+// One side of the commit window's file lists — unstaged or staged. Adapts
+// the local changes entries to FileList's source and serves as its delegate,
+// reporting this side for the list's per-side menus and shortcuts, and
+// staging the selection through the list's context menu and the window's
+// shortcuts.
+class SideList : public FileList::Delegate, public FileListSource {
+ public:
+  class Delegate {
+   public:
+    virtual ~Delegate() = default;
+    // Asks the user to confirm |message| before running |on_confirm|.
+    virtual void OnConfirmationRequested(std::string_view title,
+                                         std::string message,
+                                         std::function<void()> on_confirm) = 0;
+    virtual void OnShowImageDiff(const std::string& old_ref,
+                                 const std::string& new_ref,
+                                 const std::string& path,
+                                 bool new_from_worktree = false) = 0;
+    virtual void OnSearchTouchingPaths(
+        const std::vector<std::string>& paths) = 0;
+    virtual bool IsSubmoduleCheckedOut(const std::string& path) const = 0;
+    virtual void OnOpenSubmoduleRequested(const std::string& path) = 0;
+  };
+
+  SideList(bool unstaged,
+           Delegate& delegate,
+           GitCmdRunner& runner,
+           PersistentSettings& settings);
+
+  // Replaces the entries with |change_entries| mapped to file entries.
+  void Sync(const std::vector<LocalChangeEntry>& change_entries);
+
+  const std::vector<FileEntry>& entries() const { return entries_; }
+  FileList& list() { return list_; }
+
+  // Stages the selected files into the index, reverts them in the working
+  // tree, or takes them back out of the index, as the list's context menu
+  // items and the window's Ctrl+T, Ctrl+J and Ctrl+U run. Does nothing
+  // when no file is selected.
+  void StageSelected();
+  void RevertSelected();
+  void UnstageSelected();
+
+ private:
+  // FileListSource
+  std::span<const FileEntry> GetFileList() const final;
+  std::span<const std::string> GetDiffContent() const final { return {}; }
+
+  // FileList::Delegate
+  int GetSelectedCommitIndex() const final { return -1; }
+  bool IsUnstagedSelected() const final { return unstaged_; }
+  bool IsStagedSelected() const final { return !unstaged_; }
+  void RenderStagingMenuItems(bool is_unstaged, bool is_staged) final;
+  void OnShowImageDiff(const std::string& old_ref,
+                       const std::string& new_ref,
+                       const std::string& path,
+                       bool new_from_worktree) final;
+  void OnSearchTouchingPaths(const std::vector<std::string>& paths) final;
+  bool IsSubmoduleCheckedOut(const std::string& path) const final;
+  void OnOpenSubmoduleRequested(const std::string& path) final;
+
+  bool unstaged_;
+  Delegate& delegate_;
+  GitCmdRunner& runner_;
+  std::vector<FileEntry> entries_;
+  FileList list_;
+};
+
+#endif  // GEL_UI_COMMIT_WINDOW_SIDE_LIST_H

@@ -124,6 +124,8 @@ executable("gel") {
     "ui/commit_search_mode.h",
     "ui/commit_window/commit_window.cc",
     "ui/commit_window/commit_window.h",
+    "ui/commit_window/side_list.cc",
+    "ui/commit_window/side_list.h",
     "ui/completion_data.h",
     "ui/diff/diff_content.cc",
     "ui/diff/diff_content.h",

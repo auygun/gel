@@ -6,15 +6,13 @@
 #define GEL_UI_COMMIT_WINDOW_COMMIT_WINDOW_H
 
 #include <functional>
-#include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "gel/commands/git_diff.h"
 #include "gel/commands/git_local_changes.h"
+#include "gel/ui/commit_window/side_list.h"
 #include "gel/ui/diff/diff_content.h"
-#include "gel/ui/diff/file_list.h"
 #include "gel/ui/modules/overlay_toolbar.h"
 
 class GitCmdRunner;
@@ -23,19 +21,15 @@ class GitRepo;
 class PersistentSettings;
 
 // A git-gui-style commit window: the unstaged and the staged files as two
-// FileList panels stacked on the left, a diff preview of the selected file on
+// SideList panels stacked on the left, a diff preview of the selected file on
 // the right, and the commit message with its button at the bottom. Staging and
 // unstaging move files between the two lists; the preview runs a targeted
 // "git diff" for the file selected.
 class CommitWindow : public DiffContent::Delegate {
  public:
-  class Delegate {
+  // Inherits the file lists' delegate part, SideList::Delegate.
+  class Delegate : public SideList::Delegate {
    public:
-    virtual ~Delegate() = default;
-    // Asks the user to confirm |message| before running |on_confirm|.
-    virtual void OnConfirmationRequested(std::string_view title,
-                                         std::string message,
-                                         std::function<void()> on_confirm) = 0;
     // Forwarded from the diff preview's DiffContent.
     virtual void SetPrimarySelection(const std::string& text) = 0;
     virtual void OnShowLineOrigin(const std::string& file,
@@ -46,15 +40,6 @@ class CommitWindow : public DiffContent::Delegate {
                                   int parent) = 0;
     virtual void OnBlameSearchCancel() = 0;
     virtual void OnNavigateToCommit(const std::string& commit) = 0;
-    // Forwarded from the file lists' FileList::Delegate.
-    virtual void OnShowImageDiff(const std::string& old_ref,
-                                 const std::string& new_ref,
-                                 const std::string& path,
-                                 bool new_from_worktree = false) = 0;
-    virtual void OnSearchTouchingPaths(
-        const std::vector<std::string>& paths) = 0;
-    virtual bool IsSubmoduleCheckedOut(const std::string& path) const = 0;
-    virtual void OnOpenSubmoduleRequested(const std::string& path) = 0;
   };
 
   CommitWindow(Delegate& delegate,
@@ -97,56 +82,6 @@ class CommitWindow : public DiffContent::Delegate {
   void Update(bool window_focused);
 
  private:
-  // One side of the file lists — unstaged or staged. Adapts the local
-  // changes entries to FileList's source and serves as its delegate, reporting
-  // this side for the list's per-side menus and shortcuts, and staging the
-  // selection through the list's context menu and the window's shortcuts.
-  class SideList : public FileList::Delegate, public FileListSource {
-   public:
-    SideList(bool unstaged,
-             CommitWindow::Delegate& delegate,
-             GitCmdRunner& runner,
-             PersistentSettings& settings);
-
-    // Replaces the entries with |change_entries| mapped to file entries.
-    void Sync(const std::vector<LocalChangeEntry>& change_entries);
-
-    const std::vector<FileEntry>& entries() const { return entries_; }
-    FileList& list() { return list_; }
-
-    // Stages the selected files into the index, reverts them in the working
-    // tree, or takes them back out of the index, as the list's context menu
-    // items and the window's Ctrl+T, Ctrl+J and Ctrl+U run. Does nothing
-    // when no file is selected.
-    void StageSelected();
-    void RevertSelected();
-    void UnstageSelected();
-
-   private:
-    // FileListSource
-    std::span<const FileEntry> GetFileList() const final;
-    std::span<const std::string> GetDiffContent() const final { return {}; }
-
-    // FileList::Delegate
-    int GetSelectedCommitIndex() const final { return -1; }
-    bool IsUnstagedSelected() const final { return unstaged_; }
-    bool IsStagedSelected() const final { return !unstaged_; }
-    void RenderStagingMenuItems(bool is_unstaged, bool is_staged) final;
-    void OnShowImageDiff(const std::string& old_ref,
-                         const std::string& new_ref,
-                         const std::string& path,
-                         bool new_from_worktree) final;
-    void OnSearchTouchingPaths(const std::vector<std::string>& paths) final;
-    bool IsSubmoduleCheckedOut(const std::string& path) const final;
-    void OnOpenSubmoduleRequested(const std::string& path) final;
-
-    bool unstaged_;
-    CommitWindow::Delegate& delegate_;
-    GitCmdRunner& runner_;
-    std::vector<FileEntry> entries_;
-    FileList list_;
-  };
-
   // DiffContent::Delegate implementation. The preview is always a local
   // change, so it reports itself as the unstaged or the staged diff.
   void SetPrimarySelection(const std::string& text) final;
