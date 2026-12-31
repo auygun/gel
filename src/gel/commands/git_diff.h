@@ -138,8 +138,8 @@ class GitDiff final : public Git, public FileListSource {
   // hash).
   bool RunTree(std::vector<std::string> extra_args = {});
 
-  // Run a plain "git diff" to show unstaged changes. Untracked files are
-  // discovered internally via git-ls-files and appended after the diff.
+  // Run a plain "git diff" to show unstaged changes: what git diff returns,
+  // untracked files left out, as it does not list them.
   bool RunUnstaged();
 
   // Run "git diff --cached" to show staged changes.
@@ -153,6 +153,13 @@ class GitDiff final : public Git, public FileListSource {
 
   void SetLinesOfContext(int n) { lines_of_context_ = n; }
   int GetLinesOfContext() const { return lines_of_context_; }
+
+  // Whether RunUnstaged() also discovers the untracked files via git-ls-files
+  // and appends their contents after the diff, each as one added file. Off by
+  // default, so the unstaged diff is what git diff returns; hosts that list
+  // untracked files from the local changes and preview the selected one --
+  // the commit window's -- turn it on.
+  void SetReadUntracked(bool v) { read_untracked_ = v; }
 
   void SetMergeDiffMode(MergeDiffMode mode) { merge_diff_mode_ = mode; }
   MergeDiffMode GetMergeDiffMode() const { return merge_diff_mode_; }
@@ -211,6 +218,7 @@ class GitDiff final : public Git, public FileListSource {
 
  private:
   int lines_of_context_ = 3;
+  bool read_untracked_ = false;
   MergeDiffMode merge_diff_mode_ = MergeDiffMode::kCombined;
   GitRepo* git_repo_ = nullptr;
   std::vector<std::string> extra_args_;
@@ -241,6 +249,7 @@ class GitDiff final : public Git, public FileListSource {
     std::filesystem::path toplevel;
     std::vector<std::string> path_filter;
     std::vector<std::pair<std::string, std::string>> ext_mappings;
+    bool read_untracked = false;
   };
   std::mutex params_lock_;
   Params pending_params_;
@@ -252,6 +261,7 @@ class GitDiff final : public Git, public FileListSource {
   std::string commit_hash_;
   std::filesystem::path toplevel_;
   std::vector<std::string> path_filter_worker_;
+  bool read_untracked_worker_ = false;
   size_t line_count_ = 0;
   bool last_line_empty_ = false;
   SyntaxState old_syntax_state_;

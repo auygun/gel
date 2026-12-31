@@ -184,6 +184,7 @@ bool GitDiff::RunUnstaged() {
     pending_params_.toplevel =
         git_repo_ ? git_repo_->toplevel() : std::filesystem::path{};
     pending_params_.path_filter = path_filter_;
+    pending_params_.read_untracked = read_untracked_;
   }
   std::string context_flag = "-U" + std::to_string(lines_of_context_);
   std::vector<std::string> args = {"diff", "-p", "--submodule", context_flag};
@@ -254,6 +255,7 @@ void GitDiff::OnStarted() {
     toplevel_ = std::move(pending_params_.toplevel);
     path_filter_worker_ = std::move(pending_params_.path_filter);
     ext_mappings_worker_ = std::move(pending_params_.ext_mappings);
+    read_untracked_worker_ = pending_params_.read_untracked;
   }
   buffers_.Reset();
 
@@ -605,7 +607,7 @@ void GitDiff::OnFinished(Exec::Status status, int result) {
     followup_kind_ = Followup::kShowHeader;
     RunFollowup(std::move(args));
   }
-  if (mode_ == Mode::kUnstaged) {
+  if (mode_ == Mode::kUnstaged && read_untracked_worker_) {
     // Without -z, the listing has one (quoted) path per line, so each file is
     // processed as its line streams in. With -z the whole output arrives as a
     // single line, with no '\n' for the line splitter to work with, and all

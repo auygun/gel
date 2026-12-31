@@ -11,8 +11,9 @@
 
 #include "gel/commands/git.h"
 
-// Checks for local changes (unstaged or staged) in the background.
-// Runs "git status --porcelain" and parses the two-character status prefix.
+// Checks for local changes to tracked files (unstaged or staged) in the
+// background. Runs "git status --porcelain" and parses the two-character
+// status prefix.
 class GitLocalStatus final : public Git {
  public:
   explicit GitLocalStatus(std::function<void(bool)> busy_callback);
@@ -32,31 +33,32 @@ class GitLocalStatus final : public Git {
   // Swaps results from the worker thread into the main-thread accessors below.
   bool Update();
 
-  bool has_unstaged() const { return has_tracked_unstaged_ || has_untracked_; }
+  // Whether the working tree has unstaged changes: the tracked files', as
+  // the unstaged diff covers the tracked ones only. Untracked files are
+  // left out; the commit window lists them from the local changes.
+  bool has_unstaged() const { return has_unstaged_; }
   bool has_staged() const { return has_staged_; }
 
  private:
   std::vector<std::string> path_filter_;
 
   // Main-thread state, updated by Update().
-  bool has_tracked_unstaged_ = false;
-  bool has_untracked_ = false;
+  bool has_unstaged_ = false;
   bool has_staged_ = false;
 
   // Worker-thread state of the running check.
-  bool run_has_tracked_unstaged_ = false;
-  bool run_has_untracked_ = false;
+  bool run_has_unstaged_ = false;
   bool run_has_staged_ = false;
-  // Set once the result has been handed over, before the check ended if all
-  // kinds of changes were found, as the rest of the output can't change it.
+  // Set once the result has been handed over, before the check ended if
+  // both kinds of changes were found, as the rest of the output can't
+  // change them.
   bool run_result_handed_over_ = false;
 
   // The result of the last completed check, handed over from the worker
   // thread, protected by result_lock_.
   std::mutex result_lock_;
   bool has_result_ = false;
-  bool result_has_tracked_unstaged_ = false;
-  bool result_has_untracked_ = false;
+  bool result_has_unstaged_ = false;
   bool result_has_staged_ = false;
 
   // Hands the running check's result over to the main thread.

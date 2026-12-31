@@ -23,10 +23,10 @@ void GitLocalStatus::SetPathFilter(std::vector<std::string> args) {
 }
 
 bool GitLocalStatus::Run() {
-  // Only whether there are changes is needed, not which: an untracked
-  // directory is listed as one entry rather than each of its files, and
+  // Only whether there are changes is needed, not which: -uno leaves out
+  // the untracked files, which are not part of the unstaged changes, and
   // staged renames are not looked for.
-  std::vector<std::string> args = {"status", "--porcelain", "-unormal",
+  std::vector<std::string> args = {"status", "--porcelain", "-uno",
                                    "--no-renames"};
   if (!path_filter_.empty()) {
     args.emplace_back("--");
@@ -40,15 +40,13 @@ bool GitLocalStatus::Update() {
   if (!has_result_)
     return false;
   has_result_ = false;
-  has_tracked_unstaged_ = result_has_tracked_unstaged_;
-  has_untracked_ = result_has_untracked_;
+  has_unstaged_ = result_has_unstaged_;
   has_staged_ = result_has_staged_;
   return true;
 }
 
 void GitLocalStatus::OnStarted() {
-  run_has_tracked_unstaged_ = false;
-  run_has_untracked_ = false;
+  run_has_unstaged_ = false;
   run_has_staged_ = false;
   run_result_handed_over_ = false;
 }
@@ -64,17 +62,15 @@ void GitLocalStatus::OnOutput(std::string line) {
       x == 'U' || y == 'U' || (x == 'A' && y == 'A') || (x == 'D' && y == 'D');
 
   if (is_conflict) {
-    run_has_tracked_unstaged_ = true;
-  } else if (y == '?') {
-    run_has_untracked_ = true;
+    run_has_unstaged_ = true;
   } else {
     if (x != ' ')
       run_has_staged_ = true;
     if (y != ' ')
-      run_has_tracked_unstaged_ = true;
+      run_has_unstaged_ = true;
   }
 
-  if (run_has_tracked_unstaged_ && run_has_untracked_ && run_has_staged_)
+  if (run_has_unstaged_ && run_has_staged_)
     HandOverResult();
 }
 
@@ -88,8 +84,7 @@ void GitLocalStatus::HandOverResult() {
   // result of a check still running.
   run_result_handed_over_ = true;
   std::scoped_lock lock(result_lock_);
-  result_has_tracked_unstaged_ = run_has_tracked_unstaged_;
-  result_has_untracked_ = run_has_untracked_;
+  result_has_unstaged_ = run_has_unstaged_;
   result_has_staged_ = run_has_staged_;
   has_result_ = true;
 }

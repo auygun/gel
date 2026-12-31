@@ -296,15 +296,18 @@ A cherry-pick, revert or rebase that stops on conflicts continues in the
 
 ### Unstaged and Staged Changes
 
-When the working tree has local changes, two rows appear at the top of the
-history (unless a revision is given, see [Usage](#usage)):
+When the working tree has changes to tracked files, the corresponding rows
+appear at the top of the history (unless a revision is given, see
+[Usage](#usage)):
 
-- **Unstaged changes** -- Changes not yet staged, untracked files included.
+- **Unstaged changes** -- Changes not yet staged, untracked files excluded.
 - **Staged changes** -- Changes staged for the next commit.
 
-Selecting a row shows its files in the file list and its diff below. Staging,
-unstaging, reverting and committing them all happen in the
-[commit window](#commit-window), which **Ctrl+B** opens.
+Selecting a row shows its files in the file list and its diff below. The
+unstaged diff is what `git diff` returns, so it covers the tracked changes
+only. Staging, unstaging, reverting and committing them all happen in the
+[commit window](#commit-window), which **Ctrl+B** opens; it lists untracked
+files from the local changes.
 
 ### Branch and Tag Labels
 

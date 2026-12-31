@@ -28,8 +28,8 @@ void RunChain(GitCmdRunner& runner,
 
 // Maps a porcelain status character to the diff view's file status, so the
 // commit window's lists show the same letters and colors as the main window's
-// file list. Untracked counts as added, as the main window's unstaged diff
-// does, and anything else, 'U' and 'T' included, as a modification.
+// file list. Untracked counts as added, as its preview does, and anything
+// else, 'U' and 'T' included, as a modification.
 FileStatus StatusToFileStatus(char c) {
   switch (c) {
     case 'A':

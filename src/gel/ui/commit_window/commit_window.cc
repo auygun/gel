@@ -146,6 +146,9 @@ CommitWindow::CommitWindow(Delegate& delegate,
       staged_list_(false, delegate, runner, settings) {
   preview_diff_.SetGitRepo(git_repo);
   preview_diff_.SetLinesOfContext(settings.commit_window_context_lines);
+  // The lists show untracked files from the local changes, and the preview
+  // shows the selected one's content, which git diff does not cover.
+  preview_diff_.SetReadUntracked(true);
 }
 
 CommitWindow::~CommitWindow() = default;
