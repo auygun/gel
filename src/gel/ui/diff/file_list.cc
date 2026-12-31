@@ -39,12 +39,14 @@ FileList::FileList(Delegate& delegate,
                    FileListSource& source,
                    GitLog* git_log,
                    GitCmdRunner& runner,
-                   PersistentSettings& settings)
+                   PersistentSettings& settings,
+                   bool multi_select)
     : delegate_(delegate),
       source_(source),
       git_log_(git_log),
       runner_(runner),
       settings_(settings),
+      multi_select_(multi_select),
       tree_view_flag_(&settings.file_list_tree) {}
 
 void FileList::Reset() {
@@ -103,7 +105,7 @@ void FileList::SetSelectedFile(int index, bool scroll_into_view) {
   selected_file_ = index;
   if (scroll_into_view)
     scroll_file_list_ = true;
-  if (multi_selection_.Size <= 1 &&
+  if (multi_select_ && multi_selection_.Size <= 1 &&
       (delegate_.IsUnstagedSelected() || delegate_.IsStagedSelected())) {
     multi_selection_.Clear();
     if (index >= 0)
@@ -470,7 +472,10 @@ void FileList::Update(float width) {
     auto files = source_.GetFileList();
     bool is_unstaged = delegate_.IsUnstagedSelected();
     bool is_staged = delegate_.IsStagedSelected();
-    bool is_multi = is_unstaged || is_staged;
+    // Multi-selection is for hosts acting on the selection themselves, the
+    // commit window's staging; the rest select one file at a time, as in a
+    // commit's file list.
+    bool is_multi = multi_select_ && (is_unstaged || is_staged);
 
     ImGuiID active_id = ImGui::GetActiveID();
     ImGuiID scrollbar_id =

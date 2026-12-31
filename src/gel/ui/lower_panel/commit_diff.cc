@@ -23,7 +23,14 @@ CommitDiff::CommitDiff(Delegate& delegate,
     : delegate_(delegate),
       settings_(settings),
       git_diff_(git_diff),
-      file_list_(*this, git_diff, &git_log, runner, settings),
+      file_list_(*this,
+                 git_diff,
+                 &git_log,
+                 runner,
+                 settings,
+                 // The main window's lists browse only; staging lives in the
+                 // commit window, so they select one file at a time.
+                 /*multi_select=*/false),
       diff_content_(*this, git_diff, settings, std::move(main_thread_busy)) {}
 
 int CommitDiff::GetSelectedCommitIndex() const {

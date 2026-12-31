@@ -54,12 +54,16 @@ class FileList {
 
   // |git_log| decorates the commit menu's parent items with the subjects from
   // the loaded history; null when the list never shows them, as with the
-  // commit window's local lists.
+  // commit window's local lists. |multi_select| enables selecting several
+  // files at once, for hosts that act on the selection themselves, the commit
+  // window's staging; lists that select one file at a time, as the main
+  // window's does, leave it off.
   FileList(Delegate& delegate,
            FileListSource& source,
            GitLog* git_log,
            GitCmdRunner& runner,
-           PersistentSettings& settings);
+           PersistentSettings& settings,
+           bool multi_select);
 
   FileList(const FileList&) = delete;
   FileList& operator=(const FileList&) = delete;
@@ -138,6 +142,7 @@ class FileList {
   GitLog* git_log_;
   GitCmdRunner& runner_;
   PersistentSettings& settings_;
+  bool multi_select_;
   // The tree/list view flag, which the host may point elsewhere.
   const bool* tree_view_flag_;
 

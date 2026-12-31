@@ -61,7 +61,9 @@ SideList::SideList(bool unstaged,
             // to decorate its parent items with.
             nullptr,
             runner,
-            settings) {
+            settings,
+            // Staging acts on the selection, so it selects several files.
+            /*multi_select=*/true) {
   // The commit window keeps its own tree/list view flag, not the main
   // window's.
   list_.set_tree_view_flag(&settings.commit_window_file_list_tree);
