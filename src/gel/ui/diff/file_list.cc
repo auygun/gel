@@ -252,9 +252,12 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
       args.emplace_back(parent == 1   ? "--base"
                         : parent == 2 ? "--ours"
                                       : "--theirs");
-    else if (is_staged)
+    else if (is_staged) {
       args.emplace_back("--cached");
-    else if (!is_unstaged) {
+      // The base commit the staged diff is taken against: HEAD, or the
+      // amended commit's parent while amending.
+      args.push_back(delegate_.StagedOldRef());
+    } else if (!is_unstaged) {
       // SHA-1 of the empty tree, used as parent for root commits.
       args.push_back(parent > 0
                          ? commits[ci].commit + "^" + std::to_string(parent)
@@ -275,7 +278,9 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
       old_ref = is_conflict ? ":" + std::to_string(parent) + ":" : ":";
       new_from_worktree = true;
     } else if (is_staged) {
-      old_ref = "HEAD";
+      // The base commit the staged diff is taken against: HEAD, or the
+      // amended commit's parent while amending.
+      old_ref = delegate_.StagedOldRef();
       new_ref = ":";
     } else {
       // In a merge, a file added relative to the first parent can

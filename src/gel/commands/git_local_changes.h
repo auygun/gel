@@ -8,6 +8,8 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "gel/commands/git.h"
@@ -29,6 +31,8 @@ struct LocalChangeEntry {
 // --porcelain -uall --no-renames", listing untracked files one entry each,
 // so a wholly untracked directory's files are not hidden in a "dir/" entry.
 // Staged renames are not looked for. Feeds the commit window's file lists.
+// With a staged base set (see SetStagedBase()), the index column comes from a
+// follow-up "git diff-index --cached" over the base instead, for amending.
 class GitLocalChanges final : public Git {
  public:
   explicit GitLocalChanges(std::function<void(bool)> busy_callback);
@@ -41,6 +45,16 @@ class GitLocalChanges final : public Git {
   void SetPathFilter(std::vector<std::string> args);
   void ClearPathFilter() { path_filter_.clear(); }
   bool HasPathFilter() const { return !path_filter_.empty(); }
+
+  // Sets the commit the index column is diffed against, instead of HEAD,
+  // which "git status" compares the index to: the parent of the commit being
+  // amended, or the empty tree for a root commit, while amending. The listing
+  // then gains a follow-up "git diff-index --cached --name-status -z" over the
+  // base, whose column replaces the status one; the working tree column and
+  // the untracked files are unaffected. Empty (the default) lists the index
+  // against HEAD, as git status does.
+  void SetStagedBase(std::string ref);
+  void ClearStagedBase() { staged_base_.clear(); }
 
   // Start listing the local changes.
   bool Run();
@@ -56,12 +70,31 @@ class GitLocalChanges final : public Git {
 
  private:
   std::vector<std::string> path_filter_;
+  // Main thread: the staged base, and the follow-up's arguments Run() builds
+  // from it for the worker, which queues them from OnFinished(). A new Run()
+  // supersedes a queued follow-up, as the worker drops it for any new process.
+  std::string staged_base_;
+  std::mutex followup_lock_;
+  std::vector<std::string> pending_followup_;
 
   // Main-thread state, updated by Update().
   std::vector<LocalChangeEntry> entries_;
 
   // Worker-thread state of the running listing.
   std::vector<LocalChangeEntry> run_entries_;
+  // Worker-thread state of the follow-up's index column over the staged base:
+  // where each status entry sits, and which of them the base listing turns up
+  // in, so the ones it misses can be blanked once it has ended.
+  std::unordered_map<std::string, size_t> entry_positions_;
+  std::vector<bool> in_base_;
+  bool in_diff_index_ = false;
+
+  // Merges the follow-up's "<status>\0<path>\0" records into the entries: the
+  // index column of the entry the record's path has, or a new entry for a file
+  // git status does not list, which the index shares with HEAD but not with
+  // the base. The -z output has no newlines, so it arrives as one line, the
+  // line splitter flushing its carryover once the process has ended.
+  void ParseDiffIndex(std::string_view data);
 
   // The result of the last completed listing, handed over from the worker
   // thread, protected by result_lock_.

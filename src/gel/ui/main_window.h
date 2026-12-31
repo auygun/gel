@@ -208,6 +208,8 @@ class MainWindow final : public CommitHistory::Delegate,
   void OnConfirmationRequested(std::string_view title,
                                std::string message,
                                std::function<void()> on_confirm) final;
+  // Also implements CommitWindow::Delegate.
+  void ShowInfoPopup(std::string title, std::string message) final;
 
   // CommitDiff::Delegate implementation
   int GetSelectedCommitIndex() const final;

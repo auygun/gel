@@ -209,8 +209,13 @@ bool GitDiff::RunStaged() {
     pending_params_.path_filter = path_filter_;
   }
   std::string context_flag = "-U" + std::to_string(lines_of_context_);
-  std::vector<std::string> args = {"diff", "--cached", "-p", "--submodule",
-                                   context_flag};
+  std::vector<std::string> args = {"diff", "--cached"};
+  // The commit the index is diffed against: HEAD by default, the parent of
+  // the commit being amended while amending. git resolves the empty tree by
+  // its hash, without the object existing in the repository.
+  if (!staged_base_.empty())
+    args.push_back(staged_base_);
+  args.insert(args.end(), {"-p", "--submodule", context_flag});
   args.insert(args.end(), std::begin(kPorcelainDiffArgs),
               std::end(kPorcelainDiffArgs));
   if (!path_filter_.empty()) {

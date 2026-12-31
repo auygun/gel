@@ -717,6 +717,10 @@ void MainWindow::OnConfirmationRequested(std::string_view title,
                                 std::move(on_confirm));
 }
 
+void MainWindow::ShowInfoPopup(std::string title, std::string message) {
+  ShowPopup(title, std::move(message));
+}
+
 // -- CommitDiff::Delegate -----------------------------------------------------
 
 int MainWindow::GetSelectedCommitIndex() const {

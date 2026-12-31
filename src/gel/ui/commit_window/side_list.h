@@ -50,6 +50,15 @@ class SideList : public FileList::Delegate, public FileListSource {
   // Replaces the entries with |change_entries| mapped to file entries.
   void Sync(const std::vector<LocalChangeEntry>& change_entries);
 
+  // Sets the commit the index is restored from when unstaging, instead of
+  // HEAD: the parent of the commit being amended, or the empty tree for a
+  // root commit, while amending. Unstaging then takes the index entry back
+  // to the base's version, and removes it from the index for a file the base
+  // does not have, HEAD's presence not a question. Empty (the default)
+  // unstages against HEAD, removing added files with "git rm --cached".
+  void SetUnstageBase(std::string ref);
+  void ClearUnstageBase() { unstage_base_.clear(); }
+
   const std::vector<FileEntry>& entries() const { return entries_; }
   FileList& list() { return list_; }
 
@@ -70,6 +79,7 @@ class SideList : public FileList::Delegate, public FileListSource {
   int GetSelectedCommitIndex() const final { return -1; }
   bool IsUnstagedSelected() const final { return unstaged_; }
   bool IsStagedSelected() const final { return !unstaged_; }
+  std::string StagedOldRef() const final;
   void RenderStagingMenuItems(bool is_unstaged, bool is_staged) final;
   void OnShowImageDiff(const std::string& old_ref,
                        const std::string& new_ref,
@@ -82,6 +92,9 @@ class SideList : public FileList::Delegate, public FileListSource {
   bool unstaged_;
   Delegate& delegate_;
   GitCmdRunner& runner_;
+  // Main thread: the commit unstaging restores the index from, empty against
+  // HEAD. See SetUnstageBase().
+  std::string unstage_base_;
   std::vector<FileEntry> entries_;
   FileList list_;
 };

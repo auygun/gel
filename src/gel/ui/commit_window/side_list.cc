@@ -87,6 +87,14 @@ std::span<const FileEntry> SideList::GetFileList() const {
   return entries_;
 }
 
+void SideList::SetUnstageBase(std::string ref) {
+  unstage_base_ = std::move(ref);
+}
+
+std::string SideList::StagedOldRef() const {
+  return unstage_base_.empty() ? std::string("HEAD") : unstage_base_;
+}
+
 // Staging
 
 void SideList::StageSelected() {
@@ -131,6 +139,7 @@ void SideList::RevertSelected() {
 void SideList::UnstageSelected() {
   std::vector<std::string> added_paths;
   std::vector<std::string> other_paths;
+  std::vector<std::string> base_paths;
   // A staged type change (e.g. a file replaced by a symlink or a submodule)
   // is diffed as a deletion and an addition of the same path. That path is
   // in HEAD, the deletion tells, so its addition is unstaged by restoring
@@ -145,6 +154,16 @@ void SideList::UnstageSelected() {
     if (idx < 0 || idx >= static_cast<int>(entries_.size()))
       continue;
     const FileEntry& f = entries_[idx];
+    if (!unstage_base_.empty()) {
+      // Amending: the index entry goes back to the amended commit's parent,
+      // and is taken out of the index altogether for a file the base does
+      // not have — one command for modified, added and deleted alike, HEAD's
+      // presence not a question, the empty tree removing every entry.
+      base_paths.push_back(f.path);
+      if (!f.old_path.empty())
+        base_paths.push_back(f.old_path);
+      continue;
+    }
     // An added file or submodule has no HEAD entry, and "git restore
     // --staged" restores from HEAD, which a repo without commits doesn't
     // have: its index entry is removed with "git rm --cached" instead, the
@@ -158,6 +177,15 @@ void SideList::UnstageSelected() {
     paths.push_back(f.path);
     if (!f.old_path.empty())
       paths.push_back(f.old_path);
+  }
+  if (!unstage_base_.empty()) {
+    if (base_paths.empty())
+      return;
+    RunChain(runner_,
+             BuildGitPathCommands("restore", base_paths,
+                                  {"--source=" + unstage_base_, "--staged"}),
+             RefreshScope::kLocal);
+    return;
   }
   if (added_paths.empty() && other_paths.empty())
     return;

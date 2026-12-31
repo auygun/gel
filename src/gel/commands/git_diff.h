@@ -134,6 +134,12 @@ class GitDiff final : public Git, public FileListSource {
   void ClearPathFilter() { path_filter_.clear(); }
   bool HasPathFilter() const { return !path_filter_.empty(); }
 
+  // Sets the commit the staged diff is taken against, instead of HEAD, which
+  // "git diff --cached" compares the index to: the parent of the commit being
+  // amended, or the empty tree for a root commit, while amending. Empty (the
+  // default) diffs the index against HEAD.
+  void SetStagedBase(std::string ref) { staged_base_ = std::move(ref); }
+
   // Run the diff-tree command with optional extra arguments (e.g. a commit
   // hash).
   bool RunTree(std::vector<std::string> extra_args = {});
@@ -223,6 +229,10 @@ class GitDiff final : public Git, public FileListSource {
   GitRepo* git_repo_ = nullptr;
   std::vector<std::string> extra_args_;
   std::vector<std::string> path_filter_;
+  // Main thread: the commit the staged diff is taken against, empty for
+  // HEAD. Set by the commit window while amending; the main window's diff
+  // never sets it.
+  std::string staged_base_;
   // diff lines, file list, hunk entries, conflict transitions, syntax
   // transitions, line numbers, line numbers in parents 2..N of combined diffs.
   DoubleBuffer<std::string,

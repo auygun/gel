@@ -30,6 +30,11 @@ class FileList {
     virtual int GetSelectedCommitIndex() const = 0;
     virtual bool IsUnstagedSelected() const = 0;
     virtual bool IsStagedSelected() const = 0;
+    // The commit the staged side is compared against — the image diff's old
+    // side and the external diff tool's base commit — "HEAD" by default. The
+    // commit window's lists answer with the amend base while amending, as
+    // their staged diffs do.
+    virtual std::string StagedOldRef() const { return "HEAD"; }
     virtual void OnShowImageDiff(const std::string& old_ref,
                                  const std::string& new_ref,
                                  const std::string& path,

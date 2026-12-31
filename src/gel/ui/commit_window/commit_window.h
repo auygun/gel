@@ -40,6 +40,8 @@ class CommitWindow : public DiffContent::Delegate {
                                   int parent) = 0;
     virtual void OnBlameSearchCancel() = 0;
     virtual void OnNavigateToCommit(const std::string& commit) = 0;
+    // Shows an informational popup, e.g. refusing to enter amend mode.
+    virtual void ShowInfoPopup(std::string title, std::string message) = 0;
   };
 
   CommitWindow(Delegate& delegate,
@@ -65,11 +67,9 @@ class CommitWindow : public DiffContent::Delegate {
   // hunk is staged, so the listing alone does not say the preview is stale.
   // Update() returns early while the window is closed, so the marks are kept
   // and the reruns happen on the first frame after reopening, costing
-  // nothing while it is closed.
-  void RefreshStatus() {
-    status_dirty_ = true;
-    preview_stale_ = true;
-  }
+  // nothing while it is closed. While amending, it also checks whether HEAD
+  // has moved away from the amended commit (see CheckAmendHead()).
+  void RefreshStatus();
   // Limits the file lists' listing to |args|, as the main window's git
   // commands are limited when gel was started with a path filter.
   void SetStatusPathFilter(std::vector<std::string> args) {
@@ -137,6 +137,27 @@ class CommitWindow : public DiffContent::Delegate {
   // the same code in view.
   void RerunPreview(bool preserve_scroll);
 
+  // Enters amend mode, as git-gui's "Amend Last Commit" does: refuses while
+  // a merge is in progress, then fetches HEAD, its parents and its message in
+  // the background, and on landing points the staged side at the amended
+  // commit's parent (see ApplyAmendBase()). Unticks itself when there is no
+  // HEAD to amend.
+  void StartAmend();
+  // Fetches HEAD, its parents and its message off the main thread, for
+  // StartAmend()'s reply.
+  void FetchAmendInfo();
+  // Points the staged listing, the preview's staged diff and the unstage
+  // commands at |amend_base_|, and refreshes against it.
+  void ApplyAmendBase();
+  // Leaves amend mode: the lists and the preview go back to diffing the index
+  // against HEAD. The message is left alone, for the untick to restore its
+  // own; used by the untick and by HEAD moving away.
+  void DropAmendMode();
+  // Checks, while amending, whether HEAD has moved away from the amended
+  // commit — a commit landing, the window's own or an outside one ends amend
+  // mode, as git-gui's rescan ends it — and drops it when it has.
+  void CheckAmendHead();
+
   Delegate& delegate_;
   GitCmdRunner& runner_;
   GitRepo& git_repo_;
@@ -168,10 +189,15 @@ class CommitWindow : public DiffContent::Delegate {
   bool amend_ = false;
   // Adds --allow-empty, for committing without any changes to record.
   bool allow_empty_ = false;
-  // The message typed before Amend was ticked, put back when it's unticked,
-  // and the last commit's message Amend prefills with.
+  // The message typed before Amend was ticked, put back when it's unticked.
   std::string saved_message_;
-  std::string amend_message_;
+  // The commit the staged side is diffed against while amending: the parent
+  // of the commit being amended, or the empty tree for a root commit, instead
+  // of HEAD. Empty when not amending. Set once the amend fetch lands, cleared
+  // when amend is unticked or HEAD moves away.
+  std::string amend_base_;
+  // HEAD when amend was ticked on, to drop amend mode when HEAD moves away.
+  std::string amend_head_;
 
   // The mini toolbar over the diff preview's top-right corner.
   OverlayToolbar diff_overlay_;

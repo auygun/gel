@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <filesystem>
+#include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "base/exec.h"
@@ -40,6 +43,51 @@ float CommitRowHeight() {
 // The column the message box marks with a vertical guideline, the way the
 // wrap column is marked in the commit template and in most editors.
 constexpr int kMessageColumn = 80;
+
+// The SHA-1 of the empty tree, the amend base of a root commit, whose parent
+// is nothing: git resolves it by its hash, without the object existing in
+// the repository. The same constant the file list's external diff uses as a
+// root commit's parent.
+constexpr std::string_view kEmptyTree =
+    "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+// What the amend fetch reads of the commit being amended.
+struct AmendInfo {
+  // HEAD's commit hash, empty when the repository has no commits.
+  std::string head;
+  // HEAD's parents, space-separated, empty for a root commit.
+  std::string parents;
+  // HEAD's message, as it is stored, untrimmed.
+  std::string message;
+};
+
+// Strips the whitespace git's output ends its values with.
+std::string TrimWhitespace(std::string s) {
+  size_t first = s.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos)
+    return {};
+  size_t last = s.find_last_not_of(" \t\r\n");
+  return s.substr(first, last - first + 1);
+}
+
+// Runs "git -C <toplevel> <subcommand>", returning its standard output, or
+// nothing when it could not be started or exited badly. For the background
+// amend fetches, on a pool thread.
+std::string RunGitForAmend(const std::filesystem::path& toplevel,
+                           std::vector<std::string> subcommand) {
+  std::vector<std::string> args = {"git"};
+  if (!toplevel.empty())
+    args.insert(args.end(), {"-C", toplevel.string()});
+  args.insert(args.end(), subcommand.begin(), subcommand.end());
+  Exec exec;
+  if (!exec.Start(args))
+    return {};
+  while (exec.Poll())
+    ;
+  if (exec.GetStatus() != Exec::Status::EXITED)
+    return {};
+  return exec.GetOut();
+}
 
 // A run of |kMessageColumn| identical characters, built once for measuring
 // the width of the column the guideline marks.
@@ -546,10 +594,19 @@ void CommitWindow::RenderStagedHeader() {
     }
     ImGui::BeginDisabled(runner_.IsCommandBusy() ||
                          staged_list_.entries().empty());
-    if (ImGui::MenuItem("Unstage all"))
-      // Path-limited, so a merge in progress survives and it works before
-      // the first commit.
-      runner_.Run({"reset", "--", "."}, RefreshScope::kLocal);
+    if (ImGui::MenuItem("Unstage all")) {
+      if (!amend_base_.empty()) {
+        // Amending: the index goes back to the amended commit's parent, as
+        // the per-file unstage does, instead of to HEAD.
+        runner_.Run(
+            {"restore", "--source=" + amend_base_, "--staged", "--", "."},
+            RefreshScope::kLocal);
+      } else {
+        // Path-limited, so a merge in progress survives and it works before
+        // the first commit.
+        runner_.Run({"reset", "--", "."}, RefreshScope::kLocal);
+      }
+    }
     ImGui::EndDisabled();
     ImGui::EndPopup();
   }
@@ -589,34 +646,24 @@ void CommitWindow::RenderCommitSection(float width) {
   ImGui::Checkbox("Amend", &amend_);
   if (amend_ && !prev_amend) {
     saved_message_ = message_;
-    if (amend_message_.empty()) {
-      base::ThreadPool::Get().PostTaskAndReplyWithResult<std::string>(
-          HERE,
-          []() -> std::string {
-            Exec exec;
-            if (!exec.Start({"git", "log", "-1", "--format=%B"}))
-              return {};
-            while (exec.Poll())
-              ;
-            return exec.GetOut();
-          },
-          [this](std::string msg) {
-            amend_message_ = std::move(msg);
-            message_ = amend_message_;
-          });
-    } else {
-      message_ = amend_message_;
-    }
+    StartAmend();
   } else if (!amend_ && prev_amend) {
     message_ = std::move(saved_message_);
     saved_message_.clear();
+    if (!amend_base_.empty())
+      DropAmendMode();
   }
   ImGui::Checkbox("Allow empty", &allow_empty_);
 
-  // Nothing is staged, so a plain commit would have nothing to record: an
-  // amend re-commits the last commit and Allow empty commits without changes,
-  // so both still have something to do.
-  bool nothing_to_commit = staged_list_.entries().empty() && !amend_;
+  // Nothing is staged against what the commit would record — HEAD, or the
+  // amended commit's parent while amending — so it would have nothing to
+  // record, and Allow empty commits regardless. A merge may be committed
+  // without staged changes, its own changes being what completes it, as
+  // git-gui allows.
+  std::error_code ec;
+  bool merging =
+      std::filesystem::exists(git_repo_.git_dir() / "MERGE_HEAD", ec);
+  bool nothing_to_commit = staged_list_.entries().empty() && !merging;
   ImGui::BeginDisabled(message_.empty() ||
                        (nothing_to_commit && !allow_empty_));
   bool commit_requested =
@@ -661,6 +708,118 @@ void CommitWindow::RerunPreview(bool preserve_scroll) {
   if (preserve_scroll)
     diff_content_.CaptureScrollAnchor();
   ShowPreview(preview_path_, preview_unstaged_);
+}
+
+// Amend
+
+void CommitWindow::RefreshStatus() {
+  status_dirty_ = true;
+  preview_stale_ = true;
+  // While amending, HEAD may have moved: a commit landing ends amend mode,
+  // as git-gui's rescan ends it when HEAD is no longer the amended commit.
+  if (amend_ && !amend_base_.empty())
+    CheckAmendHead();
+}
+
+void CommitWindow::StartAmend() {
+  // git-gui refuses to amend into a merge in progress: the merge's own
+  // commit is what completing it creates, and amending would tangle the
+  // two.
+  std::error_code ec;
+  if (std::filesystem::exists(git_repo_.git_dir() / "MERGE_HEAD", ec)) {
+    amend_ = false;
+    delegate_.ShowInfoPopup(
+        "Cannot amend while merging.",
+        "You are currently in the middle of a merge that has not been fully "
+        "completed. You cannot amend the prior commit unless you first abort "
+        "the current merge activity.");
+    return;
+  }
+  FetchAmendInfo();
+}
+
+void CommitWindow::FetchAmendInfo() {
+  base::ThreadPool::Get().PostTaskAndReplyWithResult<AmendInfo>(
+      HERE,
+      [toplevel = git_repo_.toplevel()] {
+        AmendInfo info;
+        // A repository without commits has no HEAD to amend; rev-parse says
+        // so with an empty output.
+        info.head = TrimWhitespace(
+            RunGitForAmend(toplevel, {"rev-parse", "--verify", "HEAD"}));
+        if (!info.head.empty()) {
+          info.parents = TrimWhitespace(
+              RunGitForAmend(toplevel, {"log", "-1", "--format=%P"}));
+          info.message = RunGitForAmend(toplevel, {"log", "-1", "--format=%B"});
+        }
+        return info;
+      },
+      [this](AmendInfo info) {
+        // Unticked while the fetch was in flight: nothing to apply.
+        if (!amend_)
+          return;
+        if (info.head.empty()) {
+          amend_ = false;
+          delegate_.ShowInfoPopup(
+              "There is nothing to amend.",
+              "You are about to create the initial commit. There is no commit "
+              "before this to amend.");
+          return;
+        }
+        amend_head_ = info.head;
+        // The base the amended commit is made against: its first parent, or
+        // the empty tree for a root commit.
+        amend_base_ = info.parents.substr(0, info.parents.find(' '));
+        if (amend_base_.empty())
+          amend_base_ = kEmptyTree;
+        if (!info.message.empty())
+          message_ = info.message;
+        ApplyAmendBase();
+      });
+}
+
+void CommitWindow::ApplyAmendBase() {
+  // The staged column of the listing, the preview's staged diff and the
+  // unstage commands all move to the amended commit's parent; the refresh
+  // reruns the listing and the preview against it.
+  local_changes_.SetStagedBase(amend_base_);
+  preview_diff_.SetStagedBase(amend_base_);
+  unstaged_list_.SetUnstageBase(amend_base_);
+  staged_list_.SetUnstageBase(amend_base_);
+  RefreshStatus();
+}
+
+void CommitWindow::DropAmendMode() {
+  amend_ = false;
+  amend_base_.clear();
+  amend_head_.clear();
+  local_changes_.ClearStagedBase();
+  preview_diff_.SetStagedBase({});
+  unstaged_list_.ClearUnstageBase();
+  staged_list_.ClearUnstageBase();
+  RefreshStatus();
+}
+
+void CommitWindow::CheckAmendHead() {
+  base::ThreadPool::Get().PostTaskAndReplyWithResult<std::string>(
+      HERE,
+      [toplevel = git_repo_.toplevel()] {
+        return TrimWhitespace(
+            RunGitForAmend(toplevel, {"rev-parse", "--verify", "HEAD"}));
+      },
+      [this](std::string head) {
+        // Amend mode ended while the check was in flight.
+        if (!amend_ || amend_base_.empty())
+          return;
+        // HEAD is no longer the amended commit: a commit landed — the
+        // window's own, which has cleared its message, or an outside one.
+        // Amend mode ends, as git-gui's rescan ends it; the drop refreshes
+        // the lists and the preview back against HEAD. An unreadable HEAD
+        // keeps amend mode, to not drop it on a transient error.
+        if (head.empty() || head == amend_head_)
+          return;
+        DropAmendMode();
+      });
 }
 
 // The window
