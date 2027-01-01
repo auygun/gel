@@ -21,8 +21,8 @@ class PersistentSettings;
 // One side of the commit window's file lists — unstaged or staged. Adapts
 // the local changes entries to FileList's source and serves as its delegate,
 // reporting this side for the list's per-side menus and shortcuts, and
-// staging the selection through the list's context menu and the window's
-// shortcuts.
+// staging the selection through the list's context menu, the window's
+// shortcuts and drags between the two sections.
 class SideList : public FileList::Delegate, public FileListSource {
  public:
   class Delegate {
@@ -64,11 +64,17 @@ class SideList : public FileList::Delegate, public FileListSource {
 
   // Stages the selected files into the index, reverts them in the working
   // tree, or takes them back out of the index, as the list's context menu
-  // items and the window's Ctrl+T, Ctrl+J and Ctrl+U run. Does nothing
-  // when no file is selected.
+  // items, the window's Ctrl+T, Ctrl+J and Ctrl+U shortcuts, and drags
+  // between the two sections run. Does nothing when no file is selected.
   void StageSelected();
   void RevertSelected();
   void UnstageSelected();
+
+  // Stages |paths| into the index, or takes them back out of it, the same
+  // as staging or unstaging the selection: what a drag dropped on the other
+  // section runs. |paths| are relative to the top level.
+  void StagePaths(const std::vector<std::string>& paths);
+  void UnstagePaths(const std::vector<std::string>& paths);
 
  private:
   // FileListSource
@@ -81,6 +87,7 @@ class SideList : public FileList::Delegate, public FileListSource {
   bool IsStagedSelected() const final { return !unstaged_; }
   std::string StagedOldRef() const final;
   void RenderStagingMenuItems(bool is_unstaged, bool is_staged) final;
+  bool IsFileDragEnabled() const final;
   void OnShowImageDiff(const std::string& old_ref,
                        const std::string& new_ref,
                        const std::string& path,

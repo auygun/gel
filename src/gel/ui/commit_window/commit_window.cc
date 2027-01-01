@@ -285,6 +285,29 @@ bool CommitWindow::IsGitCommandBusy() const {
   return runner_.IsCommandBusy();
 }
 
+// File drag and drop
+
+void CommitWindow::DropDraggedFiles(const std::vector<std::string>& paths,
+                                    bool released,
+                                    bool unstaged) {
+  // The release drops the files only on the other section, and only when no
+  // command is in flight; a release anywhere else leaves them where they
+  // are, as the drag's beginning leaves them.
+  if (!released || runner_.IsCommandBusy())
+    return;
+  const ImVec2& target_min =
+      unstaged ? staged_section_min_ : unstaged_section_min_;
+  const ImVec2& target_max =
+      unstaged ? staged_section_max_ : unstaged_section_max_;
+  if (!ImGui::IsMouseHoveringRect(target_min, target_max,
+                                  /*clip=*/false))
+    return;
+  if (unstaged)
+    unstaged_list_.StagePaths(paths);
+  else
+    staged_list_.UnstagePaths(paths);
+}
+
 // Data
 
 void CommitWindow::SyncLists() {
@@ -1000,6 +1023,10 @@ void CommitWindow::Update(bool window_focused) {
       // and the one highlight left says which file the preview shows.
       staged_list_.list().ClearSelection();
     }
+    // The section's bounds, kept for the drag-and-drop hit test.
+    ImRect unstaged_bounds = ImGui::GetCurrentWindow()->Rect();
+    unstaged_section_min_ = unstaged_bounds.Min;
+    unstaged_section_max_ = unstaged_bounds.Max;
     ImGui::EndChild();
 
     // The cursor is placed at the section's bottom: the line spacing that
@@ -1050,8 +1077,48 @@ void CommitWindow::Update(bool window_focused) {
       // unstaged side does to this one.
       unstaged_list_.list().ClearSelection();
     }
+    ImRect staged_bounds = ImGui::GetCurrentWindow()->Rect();
+    staged_section_min_ = staged_bounds.Min;
+    staged_section_max_ = staged_bounds.Max;
     ImGui::EndChild();
     ImGui::EndChild();
+
+    // The section a drag in progress would drop onto is outlined while the
+    // mouse is over it, and the drag's label follows the mouse. Both go on
+    // the foreground draw list from here, the window's top level: a command
+    // added to the list from a child window's context never reaches the
+    // screen. The lists own the drag, so its state is read from them here;
+    // whichever list ended its drag runs the drop.
+    SideList* dragging = nullptr;
+    if (unstaged_list_.list().IsFileDragActive())
+      dragging = &unstaged_list_;
+    else if (staged_list_.list().IsFileDragActive())
+      dragging = &staged_list_;
+    if (dragging) {
+      const bool from_unstaged = dragging == &unstaged_list_;
+      const ImVec2& target_min =
+          from_unstaged ? staged_section_min_ : unstaged_section_min_;
+      const ImVec2& target_max =
+          from_unstaged ? staged_section_max_ : unstaged_section_max_;
+      ImDrawList* dl = ImGui::GetForegroundDrawList();
+      if (ImGui::IsMouseHoveringRect(target_min, target_max,
+                                     /*clip=*/false)) {
+        ImU32 accent = ResolveColor(ColorId::kBlue);
+        dl->AddRectFilled(target_min, target_max,
+                          (accent & 0x00FFFFFFu) | (28u << 24));
+        dl->AddRect(target_min, target_max, accent, 0.0f,
+                    1.5f * ImGui::GetStyle()._MainScale);
+      }
+      dragging->list().RenderDragGhostLabel(dl,
+                                            dragging->list().DragGrabOffset(),
+                                            dragging->list().DraggedPaths());
+    }
+    std::vector<std::string> dragged;
+    bool released = false;
+    if (unstaged_list_.list().ConsumeDragEnded(dragged, released))
+      DropDraggedFiles(dragged, released, /*unstaged=*/true);
+    else if (staged_list_.list().ConsumeDragEnded(dragged, released))
+      DropDraggedFiles(dragged, released, /*unstaged=*/false);
     ImGui::SameLine(0, 0);
 
     // The separator between the lists and the preview.

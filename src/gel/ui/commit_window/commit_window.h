@@ -186,6 +186,20 @@ class CommitWindow : public DiffContent::Delegate {
   std::vector<LocalChangeEntry> last_unstaged_;
   std::vector<LocalChangeEntry> last_staged_;
 
+  // File drag and drop: the sections' bounds — min and max corner — kept
+  // from the frames they were drawn in for the drop's hit test. The lists
+  // own the drag itself; Update() reads it from them.
+  ImVec2 unstaged_section_min_, unstaged_section_max_;
+  ImVec2 staged_section_min_, staged_section_max_;
+
+  // A drag ended on the lists, read by Update(): the files move to the
+  // other section only when the release lands on it, the sections' bounds
+  // hit-testing it, and the drop runs the same stage or unstage the
+  // selection's menu items do.
+  void DropDraggedFiles(const std::vector<std::string>& paths,
+                        bool released,
+                        bool unstaged);
+
   // The file the preview shows and the side it was selected from.
   std::string preview_path_;
   bool preview_unstaged_ = true;

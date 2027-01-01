@@ -55,6 +55,10 @@ class FileList {
     // through the list leave it alone, which leaves the section out, as the
     // main window's does: staging lives in the commit window.
     virtual void RenderStagingMenuItems(bool is_unstaged, bool is_staged) {}
+    // Whether files can be dragged out of this list, the commit window's
+    // staging moving them between its two sections. Hosts that do not drag
+    // leave it off, as the main window's list is.
+    virtual bool IsFileDragEnabled() const { return false; }
   };
 
   // |git_log| decorates the commit menu's parent items with the subjects from
@@ -104,6 +108,33 @@ class FileList {
   // Scrolls the list to show the selected file.
   void ScrollToSelected();
 
+  // Drag and drop, the commit window's staging moving files between its two
+  // sections. The list owns the drag state: IsFileDragActive() and
+  // DraggedPaths() report the drag in progress — DraggedPaths() being the
+  // selection the grabbed row belongs to, relative to the top level — and
+  // ConsumeDragEnded() hands the host the drag's end, once per end, with its
+  // paths: |released| says the mouse released the drag — a drop — rather
+  // than it being cancelled, Escape or a mouse-up the frames missed aside.
+  // A drag starts by pressing a row that is already selected and moving past
+  // the drag threshold: the drag moves that selection. Pressing an unselected
+  // row, or empty space, leaves the gesture to box-selection, as it always
+  // was, so the two never fight over the mouse.
+  bool IsFileDragActive() const { return drag_active_; }
+  const std::vector<std::string>& DraggedPaths() const { return drag_paths_; }
+  bool ConsumeDragEnded(std::vector<std::string>& paths, bool& released);
+  // Where in the row the drag's press landed, relative to its top-left, for
+  // RenderDragGhostLabel()'s anchoring.
+  ImVec2 DragGrabOffset() const { return drag_grab_offset_; }
+
+  // Draws a file drag's label on |dl|: the dragged file's status letter and
+  // path, as the row shows them, or how many files are dragged. The label is
+  // placed so the point the mouse grabbed the row at — |grab_offset|, clamped
+  // into the label — stays under the mouse, the way a dragged branch or tag
+  // label follows the hand.
+  void RenderDragGhostLabel(ImDrawList* dl,
+                            const ImVec2& grab_offset,
+                            const std::vector<std::string>& paths) const;
+
   // Expands or collapses all directories of the tree view, including ones
   // that arrive later, in this and other commits.
   void SetAllDirsOpen(bool open);
@@ -149,6 +180,12 @@ class FileList {
   // reflattens it if needed.
   void SyncTree(std::span<const FileEntry> files);
 
+  // Advances the drag and drop state: a left press on a row waits for the
+  // mouse to move past the drag threshold to become a drag of the selection
+  // the row belongs to, which ends on the mouse's release. See the delegate's
+  // drag methods.
+  void UpdateDragState();
+
   Delegate& delegate_;
   FileListSource& source_;
   GitLog* git_log_;
@@ -166,6 +203,17 @@ class FileList {
   int clicked_file_ = -1;
   int file_count_ = 0;
   bool scroll_file_list_ = false;
+
+  // Drag and drop: the file index a left press landed on, waiting for the
+  // mouse to move past the drag threshold, the drag once it has, and the
+  // ended drag's paths and release, for ConsumeDragEnded().
+  int drag_candidate_ = -1;
+  bool drag_active_ = false;
+  std::vector<std::string> drag_paths_;
+  ImVec2 drag_grab_offset_;
+  bool drag_ended_ = false;
+  bool drag_ended_released_ = false;
+  std::vector<std::string> drag_ended_paths_;
 
   // Keyed by file index in both views.
   ImGuiSelectionBasicStorage multi_selection_;

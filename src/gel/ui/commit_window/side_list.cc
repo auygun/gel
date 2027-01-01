@@ -4,6 +4,7 @@
 
 #include "gel/ui/commit_window/side_list.h"
 
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -98,7 +99,10 @@ std::string SideList::StagedOldRef() const {
 // Staging
 
 void SideList::StageSelected() {
-  auto paths = list_.GetSelectedPaths();
+  StagePaths(list_.GetSelectedPaths());
+}
+
+void SideList::StagePaths(const std::vector<std::string>& paths) {
   if (paths.empty())
     return;
   RunChain(runner_, BuildGitPathCommands("add", paths), RefreshScope::kLocal);
@@ -137,6 +141,20 @@ void SideList::RevertSelected() {
 }
 
 void SideList::UnstageSelected() {
+  UnstagePaths(list_.GetSelectedPaths());
+}
+
+void SideList::UnstagePaths(const std::vector<std::string>& paths) {
+  if (paths.empty())
+    return;
+  // The entries the paths name, for the classification below. A path the
+  // listing no longer has — a drag outliving the change it started with —
+  // is left alone.
+  std::unordered_map<std::string_view, const FileEntry*> by_path;
+  by_path.reserve(entries_.size());
+  for (const auto& f : entries_)
+    by_path.emplace(f.path, &f);
+
   std::vector<std::string> added_paths;
   std::vector<std::string> other_paths;
   std::vector<std::string> base_paths;
@@ -150,10 +168,11 @@ void SideList::UnstageSelected() {
         (f.status == FileStatus::kSubmodule && !f.new_submodule))
       head_paths.insert(f.path);
   }
-  for (int idx : list_.GetSelectedFileIndices()) {
-    if (idx < 0 || idx >= static_cast<int>(entries_.size()))
+  for (const std::string& path : paths) {
+    auto it = by_path.find(path);
+    if (it == by_path.end())
       continue;
-    const FileEntry& f = entries_[idx];
+    const FileEntry& f = *it->second;
     if (!unstage_base_.empty()) {
       // Amending: the index entry goes back to the amended commit's parent,
       // and is taken out of the index altogether for a file the base does
@@ -173,10 +192,10 @@ void SideList::UnstageSelected() {
     bool added = (f.status == FileStatus::kAdded ||
                   (f.status == FileStatus::kSubmodule && f.new_submodule)) &&
                  !head_paths.contains(f.path);
-    auto& paths = added ? added_paths : other_paths;
-    paths.push_back(f.path);
+    auto& target = added ? added_paths : other_paths;
+    target.push_back(f.path);
     if (!f.old_path.empty())
-      paths.push_back(f.old_path);
+      target.push_back(f.old_path);
   }
   if (!unstage_base_.empty()) {
     if (base_paths.empty())
@@ -242,4 +261,9 @@ bool SideList::IsSubmoduleCheckedOut(const std::string& path) const {
 
 void SideList::OnOpenSubmoduleRequested(const std::string& path) {
   delegate_.OnOpenSubmoduleRequested(path);
+}
+
+bool SideList::IsFileDragEnabled() const {
+  // A command in flight would move the files underneath the drag.
+  return !runner_.IsCommandBusy();
 }

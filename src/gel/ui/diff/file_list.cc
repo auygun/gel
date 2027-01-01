@@ -20,6 +20,29 @@
 
 namespace {
 
+// The status letter and color a file row shows for |status|.
+struct StatusLook {
+  char letter;
+  ColorId color;
+};
+
+StatusLook StatusLookUp(FileStatus status) {
+  switch (status) {
+    case FileStatus::kAdded:
+      return {'A', ColorId::kGreen};
+    case FileStatus::kDeleted:
+      return {'D', ColorId::kRed};
+    case FileStatus::kRenamed:
+      return {'R', ColorId::kBlue};
+    case FileStatus::kCopied:
+      return {'C', ColorId::kCyan};
+    case FileStatus::kSubmodule:
+      return {'S', ColorId::kMagenta};
+    default:
+      return {'M', ColorId::kYellow};
+  }
+}
+
 // Renders one menu item per index stage of an unmerged file. Returns the
 // stage of the clicked one (1 base, 2 ours, 3 theirs), or 0.
 int StageMenuItems() {
@@ -404,6 +427,23 @@ void FileList::RenderFileRow(std::span<const FileEntry> files,
     selected_file_ = index;
     clicked_file_ = index;
   }
+  // A left press on a selected row starts a potential drag, which
+  // Update()'s drag state turns into one once the mouse has moved past the
+  // drag threshold: the drag moves the selection the row belongs to. An
+  // unselected row is left to box-selection instead — pressing it selects it
+  // and the drag that follows draws the selection rectangle and picks up
+  // what it covers, as it always did — so only a press landing on the
+  // selection starts a drag here; the selection itself lands at the end of
+  // the frame, so an unselected row does not count as selected yet.
+  if (delegate_.IsFileDragEnabled() && ImGui::IsItemHovered() &&
+      ImGui::IsMouseClicked(0) &&
+      multi_selection_.Contains(static_cast<ImGuiID>(index))) {
+    drag_candidate_ = index;
+    // Where in the row the press landed, for the drag ghost's anchoring.
+    ImVec2 mouse = ImGui::GetIO().MousePos;
+    ImVec2 row_min = ImGui::GetItemRectMin();
+    drag_grab_offset_ = ImVec2(mouse.x - row_min.x, mouse.y - row_min.y);
+  }
   bool is_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
 
   // Right-click context menu for file entries.
@@ -420,39 +460,12 @@ void FileList::RenderFileRow(std::span<const FileEntry> files,
   if (entry.status == FileStatus::kCommit) {
     ImGui::TextUnformatted(label);
   } else {
-    const char* status_letter = "M";
-    ImU32 status_color = ResolveColor(ColorId::kYellow);
-    switch (entry.status) {
-      case FileStatus::kModified:
-        status_letter = "M";
-        status_color = ResolveColor(ColorId::kYellow);
-        break;
-      case FileStatus::kAdded:
-        status_letter = "A";
-        status_color = ResolveColor(ColorId::kGreen);
-        break;
-      case FileStatus::kDeleted:
-        status_letter = "D";
-        status_color = ResolveColor(ColorId::kRed);
-        break;
-      case FileStatus::kRenamed:
-        status_letter = "R";
-        status_color = ResolveColor(ColorId::kBlue);
-        break;
-      case FileStatus::kCopied:
-        status_letter = "C";
-        status_color = ResolveColor(ColorId::kCyan);
-        break;
-      case FileStatus::kSubmodule:
-        status_letter = "S";
-        status_color = ResolveColor(ColorId::kMagenta);
-        break;
-      default:
-        break;
-    }
+    StatusLook look = StatusLookUp(entry.status);
+    std::string status_letter(1, look.letter);
+    ImU32 status_color = ResolveColor(look.color);
 
     ImGui::PushStyleColor(ImGuiCol_Text, status_color);
-    ImGui::TextUnformatted(status_letter);
+    ImGui::TextUnformatted(status_letter.c_str());
     ImGui::PopStyleColor();
 
     ImGui::SameLine();
@@ -473,6 +486,12 @@ void FileList::RenderFileRow(std::span<const FileEntry> files,
 }
 
 void FileList::Update(float width) {
+  // Advances the drag before anything else: activating or ending it this
+  // frame also decides whether box-selection is suppressed below, and the
+  // press that starts a drag happened on an earlier frame.
+  if (drag_candidate_ >= 0 || drag_active_)
+    UpdateDragState();
+
   bool tree = *tree_view_flag_;
   // Separate windows, so that ImGui's per-window multi-selection state (e.g.
   // the shift+click range anchor, which is a row index) isn't shared between
@@ -515,6 +534,11 @@ void FileList::Update(float width) {
     ImGuiMultiSelectIO* ms_io = nullptr;
     if (is_multi) {
       ImGuiMultiSelectFlags flags = ImGuiMultiSelectFlags_BoxSelect1d;
+      // A drag in progress owns the mouse: box-selection, which the press
+      // that started the drag armed, would otherwise run alongside it and
+      // fight the drag for the selection.
+      if (drag_active_)
+        flags &= ~ImGuiMultiSelectFlags_BoxSelect1d;
       ms_io = ImGui::BeginMultiSelect(flags, multi_selection_.Size, row_count);
       ApplySelectionRequests(ms_io, tree);
     }
@@ -572,4 +596,126 @@ void FileList::Update(float width) {
       tree_.FlattenIfDirty();
   }
   ImGui::EndChild();
+}
+
+void FileList::UpdateDragState() {
+  ImGuiIO& io = ImGui::GetIO();
+  if (drag_active_) {
+    // Escape cancels the drag, dropping nothing. A mouse-up the frames
+    // missed — the window losing focus, say — cancels it too, rather than
+    // leaving the drag hanging over a release that never comes.
+    bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape);
+    bool released = !escape && io.MouseReleased[0];
+    if (escape || released || !io.MouseDown[0]) {
+      // The end waits for the host to consume it, rather than being pushed
+      // into a delegate: the host reads the lists' drag state each frame.
+      drag_ended_ = true;
+      drag_ended_released_ = released;
+      drag_ended_paths_ = std::move(drag_paths_);
+      drag_paths_.clear();
+      drag_active_ = false;
+    }
+    return;
+  }
+  // The press on a row: a release before the mouse moves past the drag
+  // threshold was a click, not a drag.
+  if (!io.MouseDown[0]) {
+    drag_candidate_ = -1;
+    return;
+  }
+  if (!ImGui::IsMouseDragPastThreshold(0))
+    return;
+  // The press became a drag of the selection the grabbed row belongs to: the
+  // whole multi-selection when the row is part of one, the row alone
+  // otherwise.
+  drag_candidate_ = -1;
+  drag_paths_ = GetSelectedPaths();
+  if (drag_paths_.empty())
+    return;
+  drag_active_ = true;
+}
+
+bool FileList::ConsumeDragEnded(std::vector<std::string>& paths,
+                                bool& released) {
+  if (!drag_ended_)
+    return false;
+  paths = std::move(drag_ended_paths_);
+  drag_ended_paths_.clear();
+  released = drag_ended_released_;
+  drag_ended_ = false;
+  return true;
+}
+
+void FileList::RenderDragGhostLabel(
+    ImDrawList* dl,
+    const ImVec2& grab_offset,
+    const std::vector<std::string>& paths) const {
+  // The dragged file's status letter and path, as the row shows them, or the
+  // count when several files are dragged.
+  std::string letter;
+  ImU32 status_col = 0;
+  std::string label =
+      paths.size() == 1 ? paths[0] : std::to_string(paths.size()) + " files";
+  if (paths.size() == 1) {
+    auto files = source_.GetFileList();
+    for (const FileEntry& f : files) {
+      if (f.path == paths[0]) {
+        StatusLook look = StatusLookUp(f.status);
+        letter = std::string(1, look.letter);
+        status_col = ResolveColor(look.color);
+        break;
+      }
+    }
+    // A long path is cut to keep the label readable.
+    const float max_w = 480.0f;
+    if (ImGui::CalcTextSize(label.c_str()).x > max_w) {
+      while (!label.empty() &&
+             ImGui::CalcTextSize((label + "\u2026").c_str()).x > max_w)
+        label.pop_back();
+      label += "\u2026";
+    }
+  }
+
+  float pad_x = ImGui::GetFontSize() * 0.3f;
+  float pad_y = ImGui::GetFontSize() * 0.15f;
+  float spacing = ImGui::GetStyle().ItemSpacing.x;
+  ImVec2 label_size = ImGui::CalcTextSize(label.c_str());
+  float letter_w =
+      letter.empty() ? 0.0f : ImGui::CalcTextSize(letter.c_str()).x;
+  ImVec2 size(letter_w + (letter.empty() ? 0.0f : spacing) + label_size.x +
+                  2.0f * pad_x,
+              label_size.y + 2.0f * pad_y);
+
+  // The point the mouse grabbed the row at stays under the mouse, clamped
+  // into the label, which stays on the display.
+  ImVec2 off(std::clamp(grab_offset.x, 0.0f, size.x),
+             std::clamp(grab_offset.y, 0.0f, size.y));
+  ImVec2 mouse = ImGui::GetIO().MousePos;
+  ImVec2 display = ImGui::GetIO().DisplaySize;
+  ImVec2 pos(std::clamp(mouse.x - off.x, 0.0f, display.x - size.x),
+             std::clamp(mouse.y - off.y, 0.0f, display.y - size.y));
+  ImVec2 max(pos.x + size.x, pos.y + size.y);
+
+  // A dragged file carries its own status color, as a dragged branch or tag
+  // label carries its kind's; the count label stays neutral.
+  ImU32 bg;
+  ImU32 border;
+  if (!letter.empty()) {
+    bg = (status_col & 0x00FFFFFFu) | (60u << 24);
+    border = status_col;
+  } else {
+    bg = ImGui::GetColorU32(ImGuiCol_PopupBg);
+    border = ImGui::GetColorU32(ImGuiCol_Border);
+  }
+  float rounding = ImGui::GetStyle().FrameRounding;
+  dl->AddRectFilled(pos, max, bg, rounding);
+  dl->AddRect(pos, max, border, rounding);
+  ImVec2 text_pos(pos.x + pad_x, pos.y + pad_y);
+  if (!letter.empty()) {
+    dl->AddText(text_pos, status_col, letter.c_str());
+    dl->AddText(ImVec2(text_pos.x + letter_w + spacing, text_pos.y),
+                ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
+  } else {
+    dl->AddText(text_pos, ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
+  }
 }
