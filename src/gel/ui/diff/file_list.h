@@ -94,6 +94,13 @@ class FileList {
   // Sets the selected file and optionally scrolls it into view.
   void SetSelectedFile(int index, bool scroll_into_view);
 
+  // Clears the selection — the selected file and the multi-selection — but
+  // leaves the tree's expanded state and the scroll position alone, unlike
+  // Reset(). The commit window uses it to keep the unstaged and the staged
+  // lists' selections exclusive: selecting a file in one list clears the
+  // other's, so the highlight says which file the preview shows.
+  void ClearSelection();
+
   // Scrolls the list to show the selected file.
   void ScrollToSelected();
 

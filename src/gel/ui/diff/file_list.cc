@@ -55,6 +55,11 @@ void FileList::Reset() {
   tree_.Clear();
 }
 
+void FileList::ClearSelection() {
+  selected_file_ = -1;
+  multi_selection_.Clear();
+}
+
 std::vector<std::string> FileList::GetCommitParents(
     const std::string& commit) const {
   // Taken from the diff header rather than the log, whose parents are
@@ -217,13 +222,14 @@ void FileList::RenderFileContextMenu(std::span<const FileEntry> files,
                        ImGuiInputFlags_LockThisFrame);
     ImGui::CloseCurrentPopup();
   }
-  if (is_multi) {
-    if (!multi_selection_.Contains(static_cast<ImGuiID>(index))) {
-      multi_selection_.Clear();
-      multi_selection_.SetItemSelected(static_cast<ImGuiID>(index), true);
-    }
-  }
-  if (selected_file_ != index)
+  // The multi-select lists do not set the selected file here: the right-click
+  // already selected this file through the multi-select request path, and
+  // re-asserting it every frame the menu is open would fight the commit
+  // window's exclusivity, which clears the other list's selection — a
+  // still-open menu would put its file back, and ResyncSide would restore it
+  // on the next refresh. The single-select main window's right-click does not
+  // select through a request, so it sets the selected file here.
+  if (!is_multi && selected_file_ != index)
     selected_file_ = index;
   std::span<const GitLog::CommitInfo> commits =
       git_log_ ? git_log_->GetCommits() : std::span<const GitLog::CommitInfo>{};

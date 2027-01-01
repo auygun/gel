@@ -956,8 +956,13 @@ void CommitWindow::Update(bool window_focused) {
     unstaged_list_.list().Update(ImGui::GetContentRegionAvail().x);
     int clicked = unstaged_list_.list().ConsumeClickedFile();
     if (clicked >= 0 &&
-        clicked < static_cast<int>(unstaged_list_.entries().size()))
+        clicked < static_cast<int>(unstaged_list_.entries().size())) {
       ShowPreview(unstaged_list_.entries()[clicked].path, true);
+      // The preview shows one file, so the two lists' selections are
+      // exclusive: selecting a file here clears the staged list's selection,
+      // and the one highlight left says which file the preview shows.
+      staged_list_.list().ClearSelection();
+    }
     ImGui::EndChild();
 
     // The cursor is placed at the section's bottom: the line spacing that
@@ -1002,8 +1007,12 @@ void CommitWindow::Update(bool window_focused) {
     staged_list_.list().Update(ImGui::GetContentRegionAvail().x);
     clicked = staged_list_.list().ConsumeClickedFile();
     if (clicked >= 0 &&
-        clicked < static_cast<int>(staged_list_.entries().size()))
+        clicked < static_cast<int>(staged_list_.entries().size())) {
       ShowPreview(staged_list_.entries()[clicked].path, false);
+      // Selecting a file here clears the unstaged list's selection, as the
+      // unstaged side does to this one.
+      unstaged_list_.list().ClearSelection();
+    }
     ImGui::EndChild();
     ImGui::EndChild();
     ImGui::SameLine(0, 0);
