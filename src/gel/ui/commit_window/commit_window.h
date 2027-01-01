@@ -111,6 +111,14 @@ class CommitWindow : public DiffContent::Delegate {
   // Rebuilds |side| over |entries|, keeping the selected file when it is
   // still listed.
   void ResyncSide(SideList& side, const std::vector<LocalChangeEntry>& entries);
+  // Selects the first unstaged file and previews it, for the window opening
+  // with no file selected yet (auto_select_pending_). The listing runs off
+  // the main thread, so the pick waits for it: |listing_done| says the
+  // listing just landed. An existing selection wins over the pick, and a
+  // listing landing with no unstaged file drops the pick, rather than
+  // leaving it armed for a file that may appear from outside the window
+  // later.
+  void AutoSelectFirstUnstaged(bool listing_done);
   // Renders the one mini toolbar over the diff preview's top-right corner:
   // the list/tree toggle for both file sections, expand/collapse for their
   // trees, then the preview's own controls — a refresh button and the lines
@@ -212,6 +220,11 @@ class CommitWindow : public DiffContent::Delegate {
   // open. Set until then, so the run waits for the window instead of costing
   // a full status listing while it's closed.
   bool status_dirty_ = true;
+  // Set when the window opens — by Open() or by the startup restore: the
+  // first unstaged file is selected and previewed once the listing lands,
+  // unless a file is selected by then, the window keeping its selection
+  // across closing (AutoSelectFirstUnstaged()).
+  bool auto_select_pending_ = false;
 };
 
 #endif  // GEL_UI_COMMIT_WINDOW_COMMIT_WINDOW_H

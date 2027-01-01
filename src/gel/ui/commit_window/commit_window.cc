@@ -203,6 +203,10 @@ CommitWindow::~CommitWindow() = default;
 
 void CommitWindow::Open() {
   show_ = true;
+  // The window opens: the first unstaged file is selected and previewed
+  // once the listing lands, unless a file is selected by then, the window
+  // keeping its selection across closing.
+  auto_select_pending_ = true;
   // The lists and the preview show the state the window is opened against.
   RefreshStatus();
   // Prefill from a merge or squash message git left behind, unless one is
@@ -398,6 +402,33 @@ void CommitWindow::ResyncSide(SideList& side,
       side.list().SetSelectedFile(static_cast<int>(it - side.entries().begin()),
                                   false);
   }
+}
+
+void CommitWindow::AutoSelectFirstUnstaged(bool listing_done) {
+  if (!auto_select_pending_)
+    return;
+  if (!preview_path_.empty()) {
+    // A file is selected — the window kept its selection from before it
+    // closed — nothing to pick.
+    auto_select_pending_ = false;
+    return;
+  }
+  if (!unstaged_list_.entries().empty()) {
+    auto_select_pending_ = false;
+    // Select the first file and preview it as a click does, exclusive of
+    // the staged list's selection as a click makes it.
+    unstaged_list_.list().SetSelectedFile(0, true);
+    staged_list_.list().ClearSelection();
+    ShowPreview(unstaged_list_.entries()[0].path, true);
+    return;
+  }
+  if (listing_done) {
+    // The listing landed with no unstaged file to pick. Drop the pending
+    // pick rather than leave it armed for a file that may appear from
+    // outside the window later.
+    auto_select_pending_ = false;
+  }
+  // Otherwise the listing is still running: the pick waits for it.
 }
 
 // Rendering
@@ -831,6 +862,9 @@ void CommitWindow::Update(bool window_focused) {
       show_ = true;
       // Reopened as it was left, it shouldn't take the keyboard focus.
       no_focus_on_appearing_ = true;
+      // Opened as it was left: the first unstaged file is picked when no
+      // file is selected, as when it is opened from closed (Open()).
+      auto_select_pending_ = true;
     }
   }
   if (show_) {
@@ -864,7 +898,7 @@ void CommitWindow::Update(bool window_focused) {
     status_dirty_ = false;
     local_changes_.Run();
   }
-  local_changes_.Update();
+  bool listing_done = local_changes_.Update();
 
   preview_diff_.Update();
   // The worker's reset merges into the content next frame, as in the main
@@ -874,6 +908,9 @@ void CommitWindow::Update(bool window_focused) {
   if (preview_diff_.DidClear())
     diff_content_.Reset();
   SyncLists();
+  // The window opened with no file selected yet: the first unstaged file is
+  // picked once the listing lands.
+  AutoSelectFirstUnstaged(listing_done);
   // RefreshStatus() marked the preview stale: a command that finished
   // changed the working tree or the index underneath it. The listing's own
   // refresh may have moved the preview on by then, and a rerun of it covers
