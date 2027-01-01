@@ -275,6 +275,15 @@ void InputTextPrimaryPaste(InputBuffer& buf) {
 
 void InputTextContextMenu(InputBuffer& buf, bool secret) {
   ImGuiID id = ImGui::GetItemID();
+  // No item: the input was not submitted this frame, e.g. because it is
+  // clipped out while its window is dragged off screen. There is nothing to
+  // attach a menu to, and the id collides with the "no pending action"
+  // sentinel below: matched as one, it would queue a focus request every
+  // other frame, which swallows the clicks of those frames (a window cannot
+  // be dragged by its title bar) and steals the focus from whichever window
+  // the user is working in.
+  if (id == 0)
+    return;
 
   // Capture cursor and selection state on right-click before the popup steals
   // focus.
