@@ -514,8 +514,7 @@ void FileList::Update(float width) {
 
     ImGuiMultiSelectIO* ms_io = nullptr;
     if (is_multi) {
-      ImGuiMultiSelectFlags flags = ImGuiMultiSelectFlags_ClearOnEscape |
-                                    ImGuiMultiSelectFlags_BoxSelect1d;
+      ImGuiMultiSelectFlags flags = ImGuiMultiSelectFlags_BoxSelect1d;
       ms_io = ImGui::BeginMultiSelect(flags, multi_selection_.Size, row_count);
       ApplySelectionRequests(ms_io, tree);
     }
