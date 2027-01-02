@@ -228,14 +228,14 @@ void PathTree::RevealPath(std::string_view path) {
   }
 }
 
-void PathTree::RenderDirRow(const Row& row, bool selected) {
+void PathTree::RenderDirRow(const Row& row, bool selected, bool* down) {
   // Clicking anywhere on the row expands or collapses the directory. The
   // tree is reflattened after rendering.
-  if (RenderDirRowWidgets(row, selected))
+  if (RenderDirRowWidgets(row, selected, down))
     SetDirOpen(~row.item, !dirs_[~row.item].open);
 }
 
-bool PathTree::RenderDirRowWidgets(const Row& row, bool selected) {
+bool PathTree::RenderDirRowWidgets(const Row& row, bool selected, bool* down) {
   const Dir& d = dirs_[~row.item];
   float font_size = ImGui::GetFontSize();
   float indent = font_size * kIndent;
@@ -245,6 +245,9 @@ bool PathTree::RenderDirRowWidgets(const Row& row, bool selected) {
   ImVec2 cursor = ImGui::GetCursorScreenPos();
   bool clicked =
       ImGui::Selectable("##dir", selected, ImGuiSelectableFlags_AllowOverlap);
+  // The row's own item is the last one until the text below is submitted.
+  if (down)
+    *down = ImGui::IsItemHovered() && ImGui::GetIO().MouseClicked[0];
 
   ImVec2 arrow_pos(cursor.x + row.depth * indent, cursor.y);
   ImGui::RenderArrow(ImGui::GetWindowDrawList(),
@@ -361,7 +364,7 @@ void PathTree::RenderStickyRow(int row, float top, float clip_top) {
                       true);
   ImVec2 pos(ImGui::GetCursorScreenPos().x, view.Min.y + top + spacing_up);
   ImGui::SetCursorScreenPos(pos);
-  if (RenderDirRowWidgets(r, false)) {
+  if (RenderDirRowWidgets(r, false, nullptr)) {
     sticky_clicked_ = row;
 
     // Clicking the arrow also collapses it.

@@ -69,7 +69,11 @@ class PathTree {
   // Renders a directory row: an expand arrow and the directory's name, below
   // the names of its parent row. Clicking it expands or collapses the
   // directory, applied by the next FlattenIfDirty().
-  void RenderDirRow(const Row& row, bool selected);
+  // Renders a directory row, expanding or collapsing the directory when the
+  // row is clicked; returns whether the row was clicked, and |down| — when
+  // not null — whether the mouse went down on the row this frame, which the
+  // multi-select lists use to start box-selection from a directory name.
+  void RenderDirRow(const Row& row, bool selected, bool* down);
 
   // Renders the directories containing the rows at the top of the window
   // pinned over them, as VS Code's sticky scroll: an expanded directory
@@ -135,7 +139,7 @@ class PathTree {
   void SetDirOpen(int dir, bool open);
   // Renders the selectable, expand arrow and name of a directory row at the
   // cursor, and returns whether it was clicked.
-  bool RenderDirRowWidgets(const Row& row, bool selected);
+  bool RenderDirRowWidgets(const Row& row, bool selected, bool* down);
   // Renders the row |row| pinned at |top|, relative to the top of the window,
   // clipped to below |clip_top|. Sets |sticky_clicked_| if it is clicked.
   void RenderStickyRow(int row, float top, float clip_top);

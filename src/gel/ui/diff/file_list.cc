@@ -43,6 +43,23 @@ StatusLook StatusLookUp(FileStatus status) {
   }
 }
 
+// Arms box-selection from a press that did not go through a multi-select
+// item — a directory row's, whose click must not clear the selection the way
+// the multi-selection footer's press handling would. The state is set the way
+// the footer arms it for items, through an imgui-internal helper.
+void ArmBoxSelect() {
+  ImGuiContext& g = *ImGui::GetCurrentContext();
+  ImGuiBoxSelectState* bs = &g.BoxSelectState;
+  bs->ID = ImGui::GetID("##BoxSelect");
+  bs->IsStarting = true;
+  bs->IsStartedFromVoid = true;
+  bs->IsStartedSetNavIdOnce = true;
+  bs->KeyMods = g.IO.KeyMods;
+  bs->StartPosRel = bs->EndPosRel =
+      ImGui::WindowPosAbsToRel(ImGui::GetCurrentWindow(), g.IO.MousePos);
+  bs->ScrollAccum = ImVec2(0.0f, 0.0f);
+}
+
 // Renders one menu item per index stage of an unmerged file. Returns the
 // stage of the clicked one (1 base, 2 ours, 3 theirs), or 0.
 int StageMenuItems() {
@@ -571,8 +588,14 @@ void FileList::Update(float width) {
                         is_unstaged, is_staged);
         } else {
           // Not a multi-select item, so clicking it leaves the file selection
-          // alone.
-          tree_.RenderDirRow(tree_rows[row], row == selected_row);
+          // alone; a press on it still starts box-selection, as pressing a
+          // file row does, so the gesture works from directory names too. The
+          // press-down is reported separately from the click: the row's
+          // selectable reports its click on release, too late to arm.
+          bool dir_down = false;
+          tree_.RenderDirRow(tree_rows[row], row == selected_row, &dir_down);
+          if (is_multi && dir_down)
+            ArmBoxSelect();
         }
 
         // Keep the auto-selected file visible when scrolling through diff

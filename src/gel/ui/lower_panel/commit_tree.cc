@@ -373,7 +373,7 @@ void CommitTree::RenderTree() {
     for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++) {
       const PathTree::Row& r = rows[row];
       if (r.item < 0) {
-        tree_.RenderDirRow(r, row == selected_row);
+        tree_.RenderDirRow(r, row == selected_row, nullptr);
       } else {
         const TreeEntry& entry = entries[r.item];
         ImGui::PushID(r.item);
